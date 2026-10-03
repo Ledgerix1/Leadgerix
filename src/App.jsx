@@ -70,7 +70,7 @@ export default function App() {
       toast={toast}
       notify={notify}
       themeName={themeName}
-      setThemeName={setThemeName} 
+      setThemeName={setThemeName}
     />
   );
 }
