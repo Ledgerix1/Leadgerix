@@ -1,31 +1,28 @@
-const apiBaseUrl = import.meta.env.VITE_API_URL || "http://localhost:3001/api";
+import { requireSupabase } from "./supabase";
+import { getCurrentUser } from "./api";
 
-async function request(path, options = {}) {
-  const response = await fetch(`${apiBaseUrl}${path}`, {
-    ...options,
-    credentials: "include",
-    headers: { "Content-Type": "application/json", ...options.headers },
-  });
-  if (!response.ok) {
-    const body = await response.json().catch(() => ({}));
-    throw new Error(body.error || "Authentication request failed.");
-  }
-  return response.status === 204 ? null : response.json();
-}
+const loginEmail = (loginId) => `${loginId.trim().toLowerCase()}@ledgerix.invalid`;
 
 export async function login(loginId, password) {
-  const result = await request("/auth/login", {
-    method: "POST",
-    body: JSON.stringify({ loginId, password }),
+  const client = requireSupabase();
+  const { error } = await client.auth.signInWithPassword({
+    email: loginEmail(loginId),
+    password,
   });
-  return result.user;
+  if (error) throw new Error(error.message);
+  return getCurrentUser();
 }
 
 export async function logout() {
-  await request("/auth/logout", { method: "POST" });
+  const { error } = await requireSupabase().auth.signOut();
+  if (error) throw new Error(error.message);
 }
 
-export async function getCurrentUser() {
-  const result = await request("/auth/me");
-  return result.user;
+export async function getCurrentSession() {
+  const client = requireSupabase();
+  const { data, error } = await client.auth.getSession();
+  if (error) throw new Error(error.message);
+  return data.session;
 }
+
+export { getCurrentUser };

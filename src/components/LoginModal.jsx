@@ -2,7 +2,13 @@ import React, { useState } from "react";
 import { BookOpen } from "lucide-react";
 import { GlobalStyle } from "../layouts/Dashboard";
 
-export default function LoginModal({ theme: t, onLogin }) {
+export default function LoginModal({
+  theme: t,
+  onLogin,
+  configurationError,
+  notice,
+  isConfigured,
+}) {
   const [loginId, setLoginId] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -81,6 +87,11 @@ export default function LoginModal({ theme: t, onLogin }) {
         <div style={{ color: "var(--muted)", fontSize: 13, marginBottom: 24 }}>
           Spare parts audit ledger
         </div>
+        {(configurationError || notice) && (
+          <div style={{ color: "var(--danger)", fontSize: 12.5, marginBottom: 12 }}>
+            {configurationError || notice}
+          </div>
+        )}
         <label className="lx-label">Login ID</label>
         <input
           className="lx-input"
@@ -110,6 +121,7 @@ export default function LoginModal({ theme: t, onLogin }) {
         <button
           type="submit"
           className="lx-btn-primary"
+          disabled={!isConfigured}
           style={{ width: "100%", marginTop: 18, justifyContent: "center" }}
         >
           {submitting ? "Signing in…" : "Sign in"}

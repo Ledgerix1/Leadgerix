@@ -1,6 +1,6 @@
-# Ledgerix Data Migration Strategy
+# Ledgerix Data and Authentication Migration
 
-Phase 1 keeps the existing frontend and localStorage behavior unchanged. No localStorage key is deleted or overwritten by the backend foundation.
+The app now uses Supabase Auth and the `ledgerix-api` Edge Function. Inventory data is stored in Supabase PostgreSQL. Existing browser data is not removed by the app, but it is not sent to Supabase automatically.
 
 ## Migration sources
 
@@ -11,20 +11,16 @@ Ledgerix can receive existing data from:
 - Existing JSON backup files from the Backup view
 - Customer CSV/XLS/XLSX part files
 
-## Planned migration flow
+## Moving existing inventory
 
-1. Export the current browser data or download a Ledgerix JSON backup.
-2. Export customer part data as CSV/XLS/XLSX when needed.
-3. Validate rows before insertion into PostgreSQL.
-4. Create or match users, parts, and locations.
-5. Import counting records using part and location relationships.
-6. Recalculate total values on the server.
-7. Compare imported counts, quantities, and totals with the original export.
-8. Only after verification, switch the frontend data source from localStorage to the API.
-9. Keep the existing backup export available during the transition.
+1. Before using the deployed Supabase-backed app, export the old browser data using the Backup screen or download a Ledgerix JSON backup.
+2. Sign in as an ADMIN to the new app and verify the Supabase Auth profile has been linked as described in [README.md](README.md).
+3. Use Backup → Restore and confirm the warning. This atomically replaces the shared live inventory for every user.
+4. Download a new backup and compare parts, records, quantities, and values with the original.
+5. Keep the original export until the comparison is complete.
 
-No destructive migration is planned. Existing browser data remains the fallback until the API migration is explicitly completed.
+Part imports from CSV/XLS/XLSX create new catalog parts in Supabase; duplicate part numbers are ignored. Counts for part numbers not in the master remain valid and are stored as unmatched entries.
 
 ## Authentication transition
 
-Phase 2 adds backend authentication without changing existing parts or counting records. Until the users table is connected, development authentication may use `AUTH_USERS_JSON` with bcrypt `passwordHash` values. No plaintext password is accepted as a stored user field. PostgreSQL users will become the authoritative authentication source after the database phase.
+Passwords are managed by Supabase Auth. Existing bcrypt password hashes cannot be used to sign in to Supabase Auth, so each existing user must be provisioned as a confirmed Auth user with email `<loginId>@ledgerix.invalid` and a new password, then linked to their existing `public.users` profile. Existing profile IDs and counting-record relationships are preserved. After linking, the old `password_hash` value is cleared.

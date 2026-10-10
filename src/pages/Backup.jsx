@@ -6,8 +6,8 @@ import { nowStamp } from "../data/constants";
 export default function Backup({
   parts,
   records,
-  setParts,
-  setRecords,
+  onRestoreBackup,
+  canRestore,
   notify,
 }) {
   const fileRef = useRef(null);
@@ -24,20 +24,21 @@ export default function Backup({
     URL.revokeObjectURL(url);
     notify("Backup downloaded.");
   };
-  const upload = (e) => {
+  const upload = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
     const reader = new FileReader();
-    reader.onload = () => {
+    reader.onload = async () => {
       try {
         const data = JSON.parse(reader.result);
         if (!Array.isArray(data.parts) || !Array.isArray(data.records))
-          throw new Error("bad shape");
-        setParts(data.parts);
-        setRecords(data.records);
+          throw new Error("Could not read that file — is it a Ledgerix backup?");
+        if (!canRestore) throw new Error("Only an ADMIN can restore a backup.");
+        if (!window.confirm("This replaces the shared live inventory for every user. Continue?")) return;
+        await onRestoreBackup(data);
         notify("Backup restored.");
-      } catch {
-        notify("Could not read that file — is it a Ledgerix backup?", "danger");
+      } catch (error) {
+        notify(error.message || "Could not read that file — is it a Ledgerix backup?", "danger");
       }
     };
     reader.readAsText(file);
@@ -61,7 +62,7 @@ export default function Backup({
           <Download size={15} /> Download backup
         </button>
       </Panel>
-      <Panel title="Restore backup">
+      {canRestore && <Panel title="Restore backup">
         <div style={{ fontSize: 13, color: "var(--muted)", marginBottom: 12 }}>
           Replaces current data in this session with the contents of a backup
           file.
@@ -79,7 +80,7 @@ export default function Backup({
         >
           <Upload size={15} /> Choose backup file
         </button>
-      </Panel>
+      </Panel>}
     </div>
   );
 }
