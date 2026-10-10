@@ -2,9 +2,17 @@ import React, { useState } from "react";
 import { FileSpreadsheet, Plus, Pencil, Trash2, X } from "lucide-react";
 import * as XLSX from "xlsx";
 import { Panel } from "../layouts/Dashboard";
-import { money, uid } from "../data/constants";
+import { money } from "../data/constants";
 
-export default function PartMaster({ parts, setParts, role, notify }) {
+export default function PartMaster({
+  parts,
+  onCreatePart,
+  onUpdatePart,
+  onDeletePart,
+  onImportParts,
+  role,
+  notify,
+}) {
   const [form, setForm] = useState({
     partNumber: "",
     description: "",
@@ -20,7 +28,7 @@ export default function PartMaster({ parts, setParts, role, notify }) {
       p.partNumber.toLowerCase().includes(q.toLowerCase()) ||
       p.description.toLowerCase().includes(q.toLowerCase()),
   );
-  const add = (e) => {
+  const add = async (e) => {
     e.preventDefault();
     const pn = form.partNumber.trim().toUpperCase();
     const desc = form.description.trim();
@@ -31,34 +39,40 @@ export default function PartMaster({ parts, setParts, role, notify }) {
       return notify("Enter a valid price.", "danger");
     if (parts.some((p) => p.partNumber.toUpperCase() === pn))
       return notify("Part number already exists.", "danger");
-    setParts((prev) => [
-      ...prev,
-      { id: uid(), partNumber: pn, description: desc, price },
-    ]);
-    notify(`Added ${pn} to Part Master.`);
-    setForm({ partNumber: "", description: "", price: "" });
+    try {
+      await onCreatePart({ partNumber: pn, description: desc, price });
+      notify(`Added ${pn} to Part Master.`);
+      setForm({ partNumber: "", description: "", price: "" });
+    } catch (error) {
+      notify(error.message, "danger");
+    }
   };
   const startEdit = (p) => {
     setEditingId(p.id);
     setEditForm({ ...p });
   };
-  const saveEdit = () => {
+  const saveEdit = async () => {
     const price = parseFloat(editForm.price);
     if (isNaN(price) || price < 0)
       return notify("Enter a valid price.", "danger");
-    setParts((prev) =>
-      prev.map((p) =>
-        p.id === editingId
-          ? { ...p, description: editForm.description, price }
-          : p,
-      ),
-    );
-    setEditingId(null);
-    notify("Part updated.");
+    try {
+      await onUpdatePart(editingId, {
+        description: editForm.description,
+        price,
+      });
+      setEditingId(null);
+      notify("Part updated.");
+    } catch (error) {
+      notify(error.message, "danger");
+    }
   };
-  const remove = (id) => {
-    setParts((prev) => prev.filter((p) => p.id !== id));
-    notify("Part removed.", "danger");
+  const remove = async (id) => {
+    try {
+      await onDeletePart(id);
+      notify("Part removed.", "danger");
+    } catch (error) {
+      notify(error.message, "danger");
+    }
   };
   const importParts = async (e) => {
     const file = e.target.files?.[0];
@@ -128,7 +142,7 @@ export default function PartMaster({ parts, setParts, role, notify }) {
         if (existing.has(part.partNumber)) return false;
         existing.add(part.partNumber);
         return true;
-      }).map((part) => ({ ...part, id: uid() }));
+      });
       if (!added.length) {
         notify(
           invalidRows
@@ -138,10 +152,10 @@ export default function PartMaster({ parts, setParts, role, notify }) {
         );
         return;
       }
-      setParts((prev) => [...prev, ...added]);
+      await onImportParts(added);
       notify(`Imported ${added.length} part${added.length === 1 ? "" : "s"}${invalidRows ? `; skipped ${invalidRows} invalid row${invalidRows === 1 ? "" : "s"}` : ""}.`);
-    } catch {
-      notify("Could not read that file. Use a valid Excel or CSV file.", "danger");
+    } catch (error) {
+      notify(error.message || "Could not import that file.", "danger");
     } finally {
       setImporting(false);
     }

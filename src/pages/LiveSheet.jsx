@@ -57,20 +57,31 @@ function EditRow({ r, onSave, onCancel }) {
   );
 }
 
-export default function LiveSheet({ records, setRecords, role, canEdit = true, notify }) {
+export default function LiveSheet({
+  records,
+  onUpdateRecord,
+  onDeleteRecord,
+  role,
+  canEdit = true,
+  notify,
+}) {
   const [editing, setEditing] = useState(null);
-  const remove = (id) => {
-    setRecords((prev) => prev.filter((r) => r.id !== id));
-    notify("Entry deleted.", "danger");
+  const remove = async (id) => {
+    try {
+      await onDeleteRecord(id);
+      notify("Entry deleted.", "danger");
+    } catch (error) {
+      notify(error.message, "danger");
+    }
   };
-  const saveEdit = (id, patch) => {
-    setRecords((prev) =>
-      prev.map((r) =>
-        r.id === id ? { ...r, ...patch, value: patch.qty * r.price } : r,
-      ),
-    );
-    setEditing(null);
-    notify("Entry updated.");
+  const saveEdit = async (id, patch) => {
+    try {
+      await onUpdateRecord(id, patch);
+      setEditing(null);
+      notify("Entry updated.");
+    } catch (error) {
+      notify(error.message, "danger");
+    }
   };
   const sorted = [...records].sort((a, b) => (a.time < b.time ? 1 : -1));
   return (

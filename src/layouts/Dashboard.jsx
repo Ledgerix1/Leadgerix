@@ -30,9 +30,15 @@ export default function Dashboard({
   view,
   setView,
   parts,
-  setParts,
   records,
-  setRecords,
+  onCreatePart,
+  onUpdatePart,
+  onDeletePart,
+  onImportParts,
+  onCreateRecord,
+  onUpdateRecord,
+  onDeleteRecord,
+  onRestoreBackup,
   toast,
   notify,
   themeName,
@@ -96,15 +102,15 @@ export default function Dashboard({
           {!unauthorizedView && view === "COUNTING" && (
             <Counting
               parts={parts}
-              setRecords={setRecords}
-              session={session}
+              onCreateRecord={onCreateRecord}
               notify={notify}
             />
           )}
           {!unauthorizedView && view === "LIVESHEET" && (
             <LiveSheet
               records={records}
-              setRecords={setRecords}
+              onUpdateRecord={onUpdateRecord}
+              onDeleteRecord={onDeleteRecord}
               role={session.role}
               canEdit={can(PERMISSIONS.LIVE_SHEET_EDIT)}
               notify={notify}
@@ -113,7 +119,10 @@ export default function Dashboard({
           {!unauthorizedView && view === "PARTMASTER" && (
             <PartMaster
               parts={parts}
-              setParts={setParts}
+              onCreatePart={onCreatePart}
+              onUpdatePart={onUpdatePart}
+              onDeletePart={onDeletePart}
+              onImportParts={onImportParts}
               role={session.role}
               notify={notify}
             />
@@ -124,8 +133,8 @@ export default function Dashboard({
             <Backup
               parts={parts}
               records={records}
-              setParts={setParts}
-              setRecords={setRecords}
+              onRestoreBackup={onRestoreBackup}
+              canRestore={session.role === "ADMIN"}
               notify={notify}
             />
           )}

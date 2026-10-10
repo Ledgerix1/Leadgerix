@@ -1,20 +1,21 @@
 import React, { useRef, useState } from "react";
 import { Plus } from "lucide-react";
 import { Panel } from "../layouts/Dashboard";
-import { money, nowStamp, uid } from "../data/constants";
+import { money } from "../data/constants";
 
-export default function Counting({ parts, setRecords, session, notify }) {
+export default function Counting({ parts, onCreateRecord, notify }) {
   const [partNumber, setPartNumber] = useState("");
   const [location, setLocation] = useState("");
   const [qty, setQty] = useState("");
   const [remarks, setRemarks] = useState("");
+  const [saving, setSaving] = useState(false);
   const locationRef = useRef(null);
   const qtyRef = useRef(null);
   const remarksRef = useRef(null);
   const match = parts.find(
     (p) => p.partNumber.toUpperCase() === partNumber.trim().toUpperCase(),
   );
-  const submit = (e) => {
+  const submit = async (e) => {
     e.preventDefault();
     const pn = partNumber.trim().toUpperCase();
     const loc = location.trim().toUpperCase();
@@ -22,24 +23,18 @@ export default function Counting({ parts, setRecords, session, notify }) {
     if (!pn) return notify("Enter a part number.", "danger");
     if (!loc) return notify("Enter a location.", "danger");
     if (isNaN(q) || q < 0) return notify("Enter a valid quantity.", "danger");
-    const price = match ? Number(match.price) : 0;
-    const rec = {
-      id: uid(),
-      part: pn,
-      description: match ? match.description : "PART NOT IN MASTER",
-      location: loc,
-      qty: q,
-      price,
-      value: q * price,
-      remarks: remarks.trim(),
-      user: session.username,
-      time: nowStamp(),
-    };
-    setRecords((prev) => [...prev, rec]);
-    notify(`Logged ${pn} at ${loc}.`);
-    setPartNumber("");
-    setQty("");
-    setRemarks("");
+    setSaving(true);
+    try {
+      await onCreateRecord({ part: pn, location: loc, qty: q, remarks: remarks.trim() });
+      notify(`Logged ${pn} at ${loc}.`);
+      setPartNumber("");
+      setQty("");
+      setRemarks("");
+    } catch (error) {
+      notify(error.message, "danger");
+    } finally {
+      setSaving(false);
+    }
   };
   return (
     <div style={{ maxWidth: 480 }}>
@@ -125,9 +120,10 @@ export default function Counting({ parts, setRecords, session, notify }) {
           <button
             type="submit"
             className="lx-btn-primary"
+            disabled={saving}
             style={{ justifyContent: "center" }}
           >
-            <Plus size={15} /> Log entry
+            <Plus size={15} /> {saving ? "Saving…" : "Log entry"}
           </button>
         </form>
       </Panel>
