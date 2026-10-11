@@ -1,4 +1,32 @@
-import { createSupabaseContext } from "npm:@supabase/server@1";
+import { createClient } from "npm:@supabase/supabase-js@2";
+
+const supabaseUrl = Deno.env.get("SUPABASE_URL");
+const publishableKeys = Deno.env.get("SUPABASE_PUBLISHABLE_KEYS");
+const secretKeys = Deno.env.get("SUPABASE_SECRET_KEYS");
+
+function getDefaultKey(rawKeys: string | undefined) {
+  if (!rawKeys) return null;
+  try {
+    const keys = JSON.parse(rawKeys) as Record<string, string>;
+    return keys.default ?? null;
+  } catch (error) {
+    console.error("Unable to parse Supabase Edge Function API keys:", error);
+    return null;
+  }
+}
+
+const publishableKey = getDefaultKey(publishableKeys);
+const secretKey = getDefaultKey(secretKeys);
+const supabaseAuth = supabaseUrl && publishableKey
+  ? createClient(supabaseUrl, publishableKey, {
+    auth: { autoRefreshToken: false, persistSession: false },
+  })
+  : null;
+const supabaseAdmin = supabaseUrl && secretKey
+  ? createClient(supabaseUrl, secretKey, {
+    auth: { autoRefreshToken: false, persistSession: false },
+  })
+  : null;
 
 const allowedOrigins = new Set([
   "http://localhost:5173",
@@ -48,18 +76,25 @@ async function main(request: Request) {
   const origin = request.headers.get("Origin") ?? "";
   if (origin && !allowedOrigins.has(origin)) return failure(request, 403, "Origin is not allowed.");
   if (request.method === "OPTIONS") return response(request, {}, 204);
-
-  const contextResult = await createSupabaseContext(request, { auth: "user" });
-  if (contextResult.error) {
-    return failure(request, contextResult.error.status, "Authentication required.");
+  if (!supabaseAuth || !supabaseAdmin) {
+    console.error("Missing Supabase URL or injected publishable/secret API keys.");
+    return failure(request, 500, "Server configuration error. Check the Edge Function secrets.");
   }
 
-  const { supabaseAdmin, userClaims } = contextResult.data;
-  if (!userClaims?.sub) return failure(request, 401, "Authentication required.");
+  const authorization = request.headers.get("Authorization");
+  const accessToken = authorization?.match(/^Bearer\s+(.+)$/i)?.[1];
+  if (!accessToken) return failure(request, 401, "Authentication required.");
+
+  const { data: authResult, error: authError } = await supabaseAuth.auth.getUser(accessToken);
+  if (authError || !authResult.user) {
+    if (authError) console.warn("Supabase access token validation failed:", authError.message);
+    return failure(request, 401, "Authentication required.");
+  }
+
   const { data: actor, error: actorError } = await supabaseAdmin
     .from("users")
     .select("id, auth_user_id, name, login_id, role, status, created_at, updated_at")
-    .eq("auth_user_id", userClaims.sub)
+    .eq("auth_user_id", authResult.user.id)
     .maybeSingle();
 
   if (actorError) {
@@ -71,10 +106,9 @@ async function main(request: Request) {
   }
 
   const url = new URL(request.url);
-  const prefix = "/functions/v1/ledgerix-api";
-  const path = url.pathname.startsWith(prefix)
-    ? url.pathname.slice(prefix.length) || "/"
-    : url.pathname;
+  const path = url.pathname
+    .replace(/^\/functions\/v1\/ledgerix-api(?=\/|$)/, "")
+    .replace(/^\/ledgerix-api(?=\/|$)/, "") || "/";
   const method = request.method;
   const admin = actor.role === "ADMIN";
   const canCount = ["ADMIN", "MANAGER", "USER"].includes(actor.role);
@@ -378,7 +412,7 @@ async function main(request: Request) {
     if (!roles.includes(nextRole) || !["ACTIVE", "INACTIVE"].includes(nextStatus)) {
       return failure(request, 400, "Invalid role or status.");
     }
-    if (target.auth_user_id === userClaims.sub && (nextRole !== "ADMIN" || nextStatus !== "ACTIVE")) {
+    if (target.auth_user_id === authResult.user.id && (nextRole !== "ADMIN" || nextStatus !== "ACTIVE")) {
       return failure(request, 400, "You cannot disable or remove your own ADMIN access.");
     }
     if (target.role === "ADMIN" && target.status === "ACTIVE" && (nextRole !== "ADMIN" || nextStatus !== "ACTIVE")) {
@@ -431,7 +465,7 @@ async function main(request: Request) {
       .eq("id", userMatch[1])
       .maybeSingle();
     if (error || !target) return failure(request, 404, "User not found.");
-    if (target.auth_user_id === userClaims.sub) return failure(request, 400, "You cannot deactivate your own account.");
+    if (target.auth_user_id === authResult.user.id) return failure(request, 400, "You cannot deactivate your own account.");
     if (target.role === "ADMIN" && target.status === "ACTIVE") {
       const { count, error: countError } = await supabaseAdmin
         .from("users")

@@ -42,16 +42,15 @@ The Edge Function allows `http://localhost:5173` for local development. Netlify 
    ON CONFLICT (auth_user_id) DO NOTHING;
    ```
 
-3. Install/use the Supabase CLI, link this project, set the Edge Function secrets from **API Keys**, and deploy:
+3. Install/use the Supabase CLI, link this project, and deploy the Edge Function:
 
    ```bash
    npx supabase login
    npx supabase link --project-ref ibiquwwhktoudxcptans
-   npx supabase secrets set SUPABASE_PUBLISHABLE_KEY=YOUR_PUBLISHABLE_KEY SUPABASE_SECRET_KEY=YOUR_SECRET_KEY SUPABASE_JWKS_URL=https://ibiquwwhktoudxcptans.supabase.co/auth/v1/.well-known/jwks.json
-   npx supabase functions deploy ledgerix-api
+   npx supabase functions deploy ledgerix-api --use-api
    ```
 
-   `SUPABASE_SECRET_KEY` is server-only. Do not add it to the frontend `.env`, Netlify frontend variables, or source control. Supabase supplies `SUPABASE_URL` to the Edge Function runtime.
+   Supabase injects `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEYS`, and `SUPABASE_SECRET_KEYS` into Edge Functions. The function uses the publishable key to validate signed-in users and the server-only secret key for database operations; never expose the secret key to the frontend or source control.
 
 4. In Netlify, choose **Add new site → Import an existing project** and connect the private GitHub repository. Set the production branch to `master`; Netlify reads `netlify.toml` for `npm run build` and the `dist` publish directory. In **Site configuration → Environment variables**, add `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` for the production deploy context. Trigger a deploy after saving them. These are frontend build settings; do not add the Supabase secret key to Netlify's frontend variables.
 
@@ -59,7 +58,7 @@ The Edge Function allows `http://localhost:5173` for local development. Netlify 
 
    ```bash
    npx supabase secrets set APP_ORIGINS=https://<site-name>.netlify.app
-   npx supabase functions deploy ledgerix-api
+   npx supabase functions deploy ledgerix-api --use-api
    ```
 
    Keep `http://localhost:5173` in the function's built-in allowlist for local development. In Supabase **Authentication → URL Configuration**, set the Site URL to your Netlify URL and add it to the redirect URL allowlist.
