@@ -8,7 +8,26 @@ Ledgerix is a spare-parts audit ledger. Render hosts the static Vite/React front
 npm install
 ```
 
-Copy `.env.example` to `.env.local` for local Vite development. The project URL and publishable key are already included; replace the publishable key if you rotate it. Vite exposes `VITE_` variables to the browser, so only the publishable key belongs there—never put the Supabase secret key in a `VITE_` variable. The local frontend connects to the configured Supabase Edge Function and database, so it requires those Supabase services to be deployed first.
+### Test the app without Supabase
+
+Start the app in local database mode:
+
+```bash
+npm run dev:local
+```
+
+This mode uses the browser's IndexedDB (`ledgerix-local-v1`) instead of Supabase. On first run it creates a local-only administrator and sample inventory with 1,000 parts and counting entries so the dashboard, search, locations, live sheet, part master, backup, and user management screens can be explored.
+
+Demo sign-in:
+
+- Login ID: `admin`
+- Password: `Ledgerix123!`
+
+Changes made in this mode stay in this browser and do not affect Supabase or the deployed app. To restore the original sample data, open your browser's developer tools, go to **Application → IndexedDB**, delete `ledgerix-local-v1`, and reload the page. Do not deploy a build made with the `localdb` mode.
+
+### Connect to Supabase
+
+Copy `.env.example` to `.env.local` for Supabase-backed local development. The project URL and publishable key are already included; replace the publishable key if you rotate it. Vite exposes `VITE_` variables to the browser, so only the publishable key belongs there—never put the Supabase secret key in a `VITE_` variable. This mode connects to the configured Supabase Edge Function and database, which must be deployed first.
 
 This app is a Vite/React SPA, not Next.js: Next.js `NEXT_PUBLIC_` variables, `page.tsx`, `cookies()`, and Next middleware are not used. `@supabase/supabase-js` persists the browser session and automatically refreshes its token; a server-side cookie helper from `@supabase/ssr` is not needed for this static frontend.
 

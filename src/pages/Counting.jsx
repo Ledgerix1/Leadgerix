@@ -3,7 +3,7 @@ import { Plus } from "lucide-react";
 import { Panel } from "../layouts/Dashboard";
 import { money } from "../data/constants";
 
-export default function Counting({ parts, onCreateRecord, notify }) {
+export default function Counting({ parts, records, onCreateRecord, notify }) {
   const [partNumber, setPartNumber] = useState("");
   const [location, setLocation] = useState("");
   const [qty, setQty] = useState("");
@@ -15,6 +15,10 @@ export default function Counting({ parts, onCreateRecord, notify }) {
   const match = parts.find(
     (p) => p.partNumber.toUpperCase() === partNumber.trim().toUpperCase(),
   );
+  const partSuggestions = partNumber.trim().length >= 1
+    ? parts.filter((part) => part.partNumber.toLowerCase().includes(partNumber.trim().toLowerCase())).slice(0, 8)
+    : [];
+  const locations = [...new Set(records.map((record) => record.location).filter(Boolean))].sort();
   const submit = async (e) => {
     e.preventDefault();
     const pn = partNumber.trim().toUpperCase();
@@ -37,15 +41,17 @@ export default function Counting({ parts, onCreateRecord, notify }) {
     }
   };
   return (
-    <div style={{ maxWidth: 480 }}>
-      <Panel title="New counting entry">
+    <div className="form-card">
+      <Panel title="New counting entry" right={<span className="status-chip">Live audit</span>}>
         <form
           onSubmit={submit}
-          style={{ display: "flex", flexDirection: "column", gap: 12 }}
+          className="count-form-grid"
         >
-          <div>
+          <div className="wide">
             <label className="lx-label">Part number</label>
             <input
+              list="part-number-suggestions"
+              autoComplete="off"
               className="lx-input"
               value={partNumber}
               onChange={(e) => setPartNumber(e.target.value)}
@@ -57,14 +63,11 @@ export default function Counting({ parts, onCreateRecord, notify }) {
                 }
               }}
             />
+            <datalist id="part-number-suggestions">
+              {partSuggestions.map((part) => <option key={part.id} value={part.partNumber}>{part.description}</option>)}
+            </datalist>
             {partNumber && (
-              <div
-                style={{
-                  fontSize: 12,
-                  marginTop: 5,
-                  color: match ? "var(--good)" : "var(--danger)",
-                }}
-              >
+              <div className={`suggestion-hint ${match ? "match" : ""}`}>
                 {match
                   ? `${match.description} · ${money(match.price)}`
                   : "Not found in Part Master — will be logged as unmatched."}
@@ -74,6 +77,7 @@ export default function Counting({ parts, onCreateRecord, notify }) {
           <div>
             <label className="lx-label">Location</label>
             <input
+              list="location-suggestions"
               ref={locationRef}
               className="lx-input"
               value={location}
@@ -86,6 +90,7 @@ export default function Counting({ parts, onCreateRecord, notify }) {
                 }
               }}
             />
+            <datalist id="location-suggestions">{locations.map((item) => <option key={item} value={item} />)}</datalist>
           </div>
           <div>
             <label className="lx-label">Physical quantity</label>
@@ -94,8 +99,11 @@ export default function Counting({ parts, onCreateRecord, notify }) {
               className="lx-input"
               value={qty}
               onChange={(e) => setQty(e.target.value)}
-              placeholder="0"
+              placeholder="Enter quantity"
               inputMode="decimal"
+              type="number"
+              min="0"
+              step="any"
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
                   e.preventDefault();
@@ -104,7 +112,7 @@ export default function Counting({ parts, onCreateRecord, notify }) {
               }}
             />
           </div>
-          <div>
+          <div className="wide">
             <label className="lx-label">Remarks (optional)</label>
             <input
               ref={remarksRef}
@@ -117,14 +125,17 @@ export default function Counting({ parts, onCreateRecord, notify }) {
               }}
             />
           </div>
-          <button
-            type="submit"
-            className="lx-btn-primary"
-            disabled={saving}
-            style={{ justifyContent: "center" }}
-          >
-            <Plus size={15} /> {saving ? "Saving…" : "Log entry"}
-          </button>
+            <div className="wide">
+              <button
+              type="submit"
+              className="lx-btn-primary"
+              disabled={saving}
+              style={{ minWidth: 150 }}
+            >
+              <Plus size={15} /> {saving ? "Saving…" : "Log entry"}
+            </button>
+              <div className="form-footnote">Press Enter in the remarks field to quickly save your count.</div>
+            </div>
         </form>
       </Panel>
     </div>

@@ -1,6 +1,5 @@
 import React, { useState } from "react";
-import { FileSpreadsheet, Plus, Pencil, Trash2, X } from "lucide-react";
-import * as XLSX from "xlsx";
+import { ChevronLeft, ChevronRight, FileSpreadsheet, Plus, Pencil, Search, Trash2, X } from "lucide-react";
 import { Panel } from "../layouts/Dashboard";
 import { money } from "../data/constants";
 
@@ -22,12 +21,23 @@ export default function PartMaster({
   const [editForm, setEditForm] = useState({});
   const [q, setQ] = useState("");
   const [importing, setImporting] = useState(false);
+  const [page, setPage] = useState(1);
+  const [sort, setSort] = useState({ key: "partNumber", direction: "asc" });
   const filtered = parts.filter(
     (p) =>
       !q ||
       p.partNumber.toLowerCase().includes(q.toLowerCase()) ||
       p.description.toLowerCase().includes(q.toLowerCase()),
-  );
+  ).sort((a, b) => {
+    const comparison = sort.key === "price"
+      ? Number(a.price) - Number(b.price)
+      : String(a[sort.key] ?? "").localeCompare(String(b[sort.key] ?? ""), undefined, { numeric: true });
+    return comparison * (sort.direction === "asc" ? 1 : -1);
+  });
+  const pageSize = 50;
+  const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const currentPage = Math.min(page, pages);
+  const visibleParts = filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize);
   const add = async (e) => {
     e.preventDefault();
     const pn = form.partNumber.trim().toUpperCase();
@@ -69,7 +79,7 @@ export default function PartMaster({
   const remove = async (id) => {
     try {
       await onDeletePart(id);
-      notify("Part removed.", "danger");
+      notify("Part removed.");
     } catch (error) {
       notify(error.message, "danger");
     }
@@ -80,6 +90,7 @@ export default function PartMaster({
     if (!file) return;
     setImporting(true);
     try {
+      const XLSX = await import("xlsx");
       const workbook = XLSX.read(await file.arrayBuffer(), { type: "array" });
       const sheet = workbook.Sheets[workbook.SheetNames[0]];
       const rows = XLSX.utils.sheet_to_json(sheet, { defval: "" });
@@ -161,19 +172,10 @@ export default function PartMaster({
     }
   };
   return (
-    <div
-      style={{
-        display: "grid",
-        gridTemplateColumns: role === "ADMIN" ? "320px 1fr" : "1fr",
-        gap: 16,
-      }}
-    >
+    <div className={`part-master-layout ${role !== "ADMIN" ? "read-only" : ""}`}>
       {role === "ADMIN" && (
         <Panel title="Add new part">
-          <form
-            onSubmit={add}
-            style={{ display: "flex", flexDirection: "column", gap: 12 }}
-          >
+          <form onSubmit={add} className="part-add-form">
             <div>
               <label className="lx-label">Part number</label>
               <input
@@ -213,42 +215,37 @@ export default function PartMaster({
             >
               <Plus size={15} /> Add part
             </button>
-            <input
-              id="part-import"
-              type="file"
-              accept=".csv,.xlsx,.xls"
-              onChange={importParts}
-              style={{ display: "none" }}
-            />
-            <label
-              htmlFor="part-import"
-              className="lx-btn-primary"
-              style={{ justifyContent: "center", opacity: importing ? 0.6 : 1 }}
-            >
-              <FileSpreadsheet size={15} />
-              {importing ? "Importing…" : "Import Excel/CSV"}
-            </label>
           </form>
         </Panel>
       )}
       <Panel
-        title={`Part master · ${parts.length} parts`}
+        title={`Parts catalog · ${parts.length.toLocaleString()} parts`}
         right={
-          <input
-            className="lx-input"
-            style={{ width: 200, padding: "5px 10px" }}
-            placeholder="Search parts…"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-          />
+          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+            {role === "ADMIN" && <>
+              <input id="part-import" type="file" accept=".csv,.xlsx,.xls" onChange={importParts} style={{ display: "none" }} />
+              <label htmlFor="part-import" className="lx-btn-primary part-import-button" style={{ opacity: importing ? 0.65 : 1, cursor: importing ? "wait" : "pointer" }}>
+                <FileSpreadsheet size={15} />{importing ? "Importing…" : "Import file"}
+              </label>
+            </>}
+          </div>
         }
       >
-        <table className="lx-table">
+        <div className="table-toolbar">
+          <div className="toolbar-search">
+            <Search size={15} />
+            <input className="lx-input" placeholder="Search part number or description…" value={q}
+              onChange={(e) => { setQ(e.target.value); setPage(1); }} aria-label="Search parts" />
+          </div>
+          <span className="table-count">{filtered.length.toLocaleString()} {filtered.length === 1 ? "part" : "parts"} found</span>
+        </div>
+        <div className="lx-table-wrap">
+        <table className="lx-table responsive-cards">
           <thead>
             <tr>
-              <th>Part number</th>
-              <th>Description</th>
-              <th align="right">Price</th>
+              <th><button className="table-sort" onClick={() => setSort((current) => ({ key: "partNumber", direction: current.key === "partNumber" && current.direction === "asc" ? "desc" : "asc" }))}>Part number{sort.key === "partNumber" ? (sort.direction === "asc" ? " ↑" : " ↓") : ""}</button></th>
+              <th><button className="table-sort" onClick={() => setSort((current) => ({ key: "description", direction: current.key === "description" && current.direction === "asc" ? "desc" : "asc" }))}>Description{sort.key === "description" ? (sort.direction === "asc" ? " ↑" : " ↓") : ""}</button></th>
+              <th align="right"><button className="table-sort" onClick={() => setSort((current) => ({ key: "price", direction: current.key === "price" && current.direction === "asc" ? "desc" : "asc" }))}>Price{sort.key === "price" ? (sort.direction === "asc" ? " ↑" : " ↓") : ""}</button></th>
               {role === "ADMIN" && <th></th>}
             </tr>
           </thead>
@@ -260,12 +257,12 @@ export default function PartMaster({
                 </td>
               </tr>
             )}
-            {filtered.map((p) => (
+            {visibleParts.map((p) => (
               <tr key={p.id}>
-                <td>{p.partNumber}</td>
+                <td data-label="Part number"><strong>{p.partNumber}</strong></td>
                 {editingId === p.id ? (
                   <>
-                    <td>
+                    <td data-label="Description">
                       <input
                         className="lx-input"
                         style={{ padding: "4px 8px" }}
@@ -278,7 +275,7 @@ export default function PartMaster({
                         }
                       />
                     </td>
-                    <td align="right">
+                    <td data-label="Price" align="right">
                       <input
                         className="lx-input"
                         style={{
@@ -292,7 +289,7 @@ export default function PartMaster({
                         }
                       />
                     </td>
-                    <td>
+                    <td data-label="Actions">
                       <div style={{ display: "flex", gap: 4 }}>
                         <button className="lx-icon-btn" onClick={saveEdit}>
                           ✓
@@ -308,10 +305,10 @@ export default function PartMaster({
                   </>
                 ) : (
                   <>
-                    <td>{p.description}</td>
-                    <td align="right">{money(p.price)}</td>
+                    <td data-label="Description">{p.description}</td>
+                    <td data-label="Price" align="right">{money(p.price)}</td>
                     {role === "ADMIN" && (
-                      <td>
+                      <td data-label="Actions">
                         <div style={{ display: "flex", gap: 4 }}>
                           <button
                             className="lx-icon-btn"
@@ -334,6 +331,12 @@ export default function PartMaster({
             ))}
           </tbody>
         </table>
+        </div>
+        {pages > 1 && <div className="pagination">
+          <button className="lx-icon-btn" aria-label="Previous page" disabled={currentPage === 1} onClick={() => setPage((current) => current - 1)}><ChevronLeft size={15} /></button>
+          <span>Page {currentPage} of {pages} · showing {Math.min((currentPage - 1) * pageSize + 1, filtered.length)}–{Math.min(currentPage * pageSize, filtered.length)}</span>
+          <button className="lx-icon-btn" aria-label="Next page" disabled={currentPage === pages} onClick={() => setPage((current) => current + 1)}><ChevronRight size={15} /></button>
+        </div>}
       </Panel>
     </div>
   );

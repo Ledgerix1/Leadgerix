@@ -4,6 +4,7 @@ import Dashboard from "./layouts/Dashboard";
 import useSession from "./hooks/useSession";
 import useTheme from "./hooks/useTheme";
 import { supabase } from "./services/supabase";
+import { localDatabaseEnabled, localDemoCredentials } from "./services/localDb";
 import {
   createPart,
   createRecord,
@@ -61,17 +62,19 @@ export default function App() {
 
   const notify = (msg, kind = "good") => setToast({ msg, kind });
 
-  if (sessionLoading) return null;
+  if (sessionLoading) return <LoadingScreen />;
 
   if (!session) {
     return (
       <LoginModal
         theme={t}
-        configurationError={!supabase
+        configurationError={!supabase && !localDatabaseEnabled
           ? "Set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY in the frontend environment."
           : ""}
         notice={sessionError}
-        isConfigured={Boolean(supabase)}
+        isConfigured={Boolean(supabase) || localDatabaseEnabled}
+        localMode={localDatabaseEnabled}
+        demoCredentials={localDemoCredentials}
         onLogin={async (loginId, password) => {
           await login(loginId, password);
           setView("DASHBOARD");
@@ -81,16 +84,29 @@ export default function App() {
   }
 
   if (inventoryState !== "ready") {
+    if (inventoryState === "loading") return <LoadingScreen />;
     return (
       <div style={{ minHeight: 560, display: "grid", placeItems: "center", fontFamily: "'Inter', system-ui, sans-serif" }}>
         <div style={{ textAlign: "center" }}>
-          <div>{inventoryState === "loading" ? "Loading live inventory…" : inventoryError}</div>
+          <div role="alert">{inventoryError}</div>
           {inventoryState === "error" && (
             <button className="lx-btn-primary" style={{ marginTop: 12 }} onClick={() => refreshInventory().catch((error) => console.error("Unable to load live inventory:", error))}>
               Retry
             </button>
           )}
         </div>
+      </div>
+    );
+  }
+
+  function LoadingScreen() {
+    return (
+      <div className="loading-screen" role="status" aria-label="Loading Ledgerix">
+        <div className="skeleton loading-brand" />
+        <div className="skeleton loading-title" />
+        <div className="loading-kpis"><span className="skeleton" /><span className="skeleton" /><span className="skeleton" /><span className="skeleton" /></div>
+        <div className="skeleton loading-panel" />
+        <span className="sr-only">Loading your inventory…</span>
       </div>
     );
   }
