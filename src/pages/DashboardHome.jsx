@@ -1,135 +1,82 @@
 import React, { useMemo } from "react";
+import { Activity, MapPin, PackageCheck, PackageOpen, TrendingUp } from "lucide-react";
 import { Panel } from "../layouts/Dashboard";
-import { money } from "../data/constants";
+import { money, timestampValue } from "../data/constants";
 
 export default function DashboardHome({ parts, records }) {
-  const totalQty = records.reduce((s, r) => s + Number(r.qty || 0), 0);
-  const totalValue = records.reduce((s, r) => s + Number(r.value || 0), 0);
-  const locations = new Set(records.map((r) => r.location)).size;
-  const countedParts = new Set(records.map((r) => r.part));
-  const pendingParts = parts.filter(
-    (p) => !countedParts.has(p.partNumber),
-  ).length;
+  const totalQty = records.reduce((sum, record) => sum + Number(record.qty || 0), 0);
+  const totalValue = records.reduce((sum, record) => sum + Number(record.value || 0), 0);
+  const locations = new Set(records.map((record) => record.location).filter(Boolean)).size;
+  const countedParts = new Set(records.map((record) => record.part));
+  const pendingParts = parts.filter((part) => !countedParts.has(part.partNumber)).length;
   const stats = [
-    { label: "Qty counted", value: totalQty.toLocaleString("en-IN") },
-    { label: "Total value", value: money(totalValue) },
-    { label: "Locations", value: locations },
-    { label: "Parts pending", value: pendingParts, warn: pendingParts > 0 },
+    { label: "Qty counted", value: totalQty.toLocaleString("en-IN"), note: "Across all counting lines", icon: PackageCheck },
+    { label: "Total value", value: money(totalValue), note: "Based on unit part value", icon: TrendingUp },
+    { label: "Locations", value: locations.toLocaleString("en-IN"), note: "With recorded inventory", icon: MapPin },
+    { label: "Parts pending", value: pendingParts.toLocaleString("en-IN"), note: "Not yet counted", icon: PackageOpen, warn: pendingParts > 0 },
   ];
   const byLocation = useMemo(() => {
-    const m = {};
-    records.forEach((r) => {
-      const k = r.location || "UNSPECIFIED";
-      m[k] = m[k] || { lines: 0, qty: 0, value: 0 };
-      m[k].lines += 1;
-      m[k].qty += Number(r.qty || 0);
-      m[k].value += Number(r.value || 0);
+    const totals = new Map();
+    records.forEach((record) => {
+      const name = record.location || "UNSPECIFIED";
+      const total = totals.get(name) || { lines: 0, qty: 0, value: 0 };
+      total.lines += 1;
+      total.qty += Number(record.qty || 0);
+      total.value += Number(record.value || 0);
+      totals.set(name, total);
     });
-    return Object.entries(m).sort((a, b) => b[1].value - a[1].value);
+    return [...totals.entries()].sort((a, b) => b[1].value - a[1].value).slice(0, 6);
   }, [records]);
-  const recent = [...records]
-    .sort((a, b) => (a.time < b.time ? 1 : -1))
-    .slice(0, 6);
+  const maxLocationValue = Math.max(...byLocation.map(([, summary]) => summary.value), 1);
+  const recent = [...records].sort((a, b) => timestampValue(b.time) - timestampValue(a.time)).slice(0, 6);
+
   return (
-    <div>
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(4, 1fr)",
-          gap: 12,
-          marginBottom: 20,
-        }}
-      >
-        {stats.map((s) => (
-          <div
-            key={s.label}
-            style={{
-              background: "var(--panel)",
-              border: "1px solid var(--border)",
-              borderRadius: 8,
-              padding: "14px 16px",
-            }}
-          >
-            <div
-              style={{
-                fontSize: 22,
-                fontWeight: 700,
-                color: s.warn ? "var(--danger)" : "var(--text)",
-              }}
-            >
-              {s.value}
-            </div>
-            <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 3 }}>
-              {s.label}
-            </div>
-          </div>
+    <>
+      <div className="dashboard-kpis">
+        {stats.map(({ label, value, note, icon: Icon, warn }) => (
+          <article key={label} className="kpi-card">
+            <div className="kpi-top"><span>{label}</span><span className="kpi-icon"><Icon size={17} /></span></div>
+            <div className="kpi-value" style={warn ? { color: "var(--danger)" } : undefined}>{value}</div>
+            <div className="kpi-note">{note}</div>
+          </article>
         ))}
       </div>
-      <div
-        style={{ display: "grid", gridTemplateColumns: "1.1fr 1fr", gap: 16 }}
-      >
+      <div className="dashboard-grid">
         <Panel title="Value by location">
-          <table className="lx-table">
-            <thead>
-              <tr>
-                <th>Location</th>
-                <th align="right">Lines</th>
-                <th align="right">Qty</th>
-                <th align="right">Value</th>
-              </tr>
-            </thead>
-            <tbody>
-              {byLocation.length === 0 && (
-                <tr>
-                  <td colSpan={4} className="lx-empty">
-                    No counting data yet.
-                  </td>
-                </tr>
-              )}
-              {byLocation.map(([loc, d]) => (
-                <tr key={loc}>
-                  <td>{loc}</td>
-                  <td align="right">{d.lines}</td>
-                  <td align="right">{d.qty}</td>
-                  <td align="right">{money(d.value)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </Panel>
-        <Panel title="Recent activity">
-          {recent.length === 0 && (
-            <div className="lx-empty">Nothing counted yet.</div>
-          )}
-          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            {recent.map((r) => (
-              <div
-                key={r.id}
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  fontSize: 13,
-                  borderBottom: "1px solid var(--border)",
-                  paddingBottom: 8,
-                }}
-              >
-                <div>
-                  <div style={{ fontWeight: 600 }}>
-                    {r.part}{" "}
-                    <span style={{ color: "var(--muted)", fontWeight: 400 }}>
-                      — {r.description}
-                    </span>
-                  </div>
-                  <div style={{ color: "var(--muted)", fontSize: 11.5 }}>
-                    {r.location} · {r.user} · {r.time}
-                  </div>
+          {byLocation.length === 0 ? (
+            <div className="lx-empty">Your location breakdown will appear here once you log a count.</div>
+          ) : (
+            <div className="location-bars">
+              {byLocation.map(([location, summary]) => (
+                <div className="location-bar-row" key={location} title={`${summary.lines} lines · ${summary.qty} qty`}>
+                  <span className="location-bar-name">{location}</span>
+                  <div className="location-track"><div className="location-fill" style={{ width: `${Math.max((summary.value / maxLocationValue) * 100, 2)}%` }} /></div>
+                  <span className="location-bar-value">{money(summary.value)}</span>
                 </div>
-                <div style={{ alignSelf: "center" }}>{r.qty}</div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
+        </Panel>
+        <Panel title="Recent activity" right={<span className="status-chip">{recent.length} latest</span>}>
+          {recent.length === 0 ? (
+            <div className="lx-empty">Nothing counted yet. Your latest entries will show up here.</div>
+          ) : (
+            <div className="activity-list">
+              {recent.map((record) => (
+                <div className="activity-item" key={record.id}>
+                  <span className="activity-dot"><Activity size={12} /></span>
+                  <div>
+                    <div className="activity-part">{record.part} <span className="activity-description">· {record.description}</span></div>
+                    <div className="activity-meta">{record.location} · {record.user} · {record.time}</div>
+                    {record.remarks && <span className="remark-badge" style={{ marginTop: 5 }}>{record.remarks}</span>}
+                  </div>
+                  <div className="activity-qty">+{record.qty}</div>
+                </div>
+              ))}
+            </div>
+          )}
         </Panel>
       </div>
-    </div>
+    </>
   );
 }

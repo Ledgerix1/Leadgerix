@@ -1,5 +1,5 @@
 import React, { useRef } from "react";
-import { Download, Upload } from "lucide-react";
+import { Download, ShieldCheck, Upload } from "lucide-react";
 import { Panel } from "../layouts/Dashboard";
 import { nowStamp } from "../data/constants";
 
@@ -45,28 +45,15 @@ export default function Backup({
     e.target.value = "";
   };
   return (
-    <div
-      style={{
-        maxWidth: 480,
-        display: "flex",
-        flexDirection: "column",
-        gap: 16,
-      }}
-    >
-      <Panel title="Download backup">
-        <div style={{ fontSize: 13, color: "var(--muted)", marginBottom: 12 }}>
-          Saves {parts.length} parts and {records.length} counting entries as a
-          JSON file.
-        </div>
-        <button className="lx-btn-primary" onClick={download}>
-          <Download size={15} /> Download backup
-        </button>
+    <div className="backup-grid">
+      <Panel title="Download your data" className="backup-card">
+        <span className="backup-icon"><Download size={20} /></span>
+        <p>Export a secure copy of {parts.length.toLocaleString()} parts and {records.length.toLocaleString()} counting entries as a Ledgerix JSON backup.</p>
+        <button className="lx-btn-primary" onClick={download}><Download size={15} /> Download backup</button>
       </Panel>
-      {canRestore && <Panel title="Restore backup">
-        <div style={{ fontSize: 13, color: "var(--muted)", marginBottom: 12 }}>
-          Replaces current data in this session with the contents of a backup
-          file.
-        </div>
+      <Panel title="Restore from a backup" className="backup-card">
+        <span className="backup-icon"><ShieldCheck size={20} /></span>
+        <p>{canRestore ? "Restore a previous Ledgerix JSON backup. This will replace the shared inventory for every user." : "Restoring is restricted to administrators to protect shared inventory data."}</p>
         <input
           ref={fileRef}
           type="file"
@@ -74,13 +61,10 @@ export default function Backup({
           onChange={upload}
           style={{ display: "none" }}
         />
-        <button
-          className="lx-btn-primary"
-          onClick={() => fileRef.current?.click()}
-        >
+        <button className="lx-btn-secondary" disabled={!canRestore} onClick={() => fileRef.current?.click()}>
           <Upload size={15} /> Choose backup file
         </button>
-      </Panel>}
+      </Panel>
     </div>
   );
 }

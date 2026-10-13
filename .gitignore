@@ -8,5 +8,6 @@ coverage/
 .env
 .env.*
 !.env.example
+!.env.localdb
 .DS_Store
 *.log

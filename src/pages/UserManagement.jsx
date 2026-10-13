@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Pencil, Plus, RefreshCw, ShieldOff, Trash2 } from "lucide-react";
+import { Pencil, Plus, RefreshCw, ShieldOff, Trash2, Users } from "lucide-react";
 import { Panel } from "../layouts/Dashboard";
 import { ROLES } from "../data/permissions";
 import { createUser, deleteUser, getUsers, updateUser } from "../services/users";
@@ -62,14 +62,16 @@ export default function UserManagement({ session, notify }) {
   return (
     <div style={{ display: "grid", gap: 16 }}>
       {(adding || editing) && <Panel title={editing ? "Edit user" : "Create user"}><UserForm initial={editing} onSave={save} onCancel={() => { setAdding(false); setEditing(null); }} saving={saving} /></Panel>}
-      <Panel title={`User management · ${users.length} users`} right={<button className="lx-btn-primary" onClick={() => { setAdding(true); setEditing(null); }}><Plus size={15} /> Add user</button>}>
-        <div style={{ display: "flex", gap: 8, marginBottom: 14 }}>
-          <input className="lx-input" placeholder="Search users…" value={search} onChange={(event) => setSearch(event.target.value)} />
+      <Panel title={`Team members · ${users.length} users`} right={<button className="lx-btn-primary" onClick={() => { setAdding(true); setEditing(null); }}><Plus size={15} /> Add user</button>}>
+        <div className="user-filters">
+          <input className="lx-input" placeholder="Search users…" value={search} onChange={(event) => setSearch(event.target.value)} aria-label="Search users" />
           <select className="lx-input" value={role} onChange={(event) => setRole(event.target.value)}><option value="">All roles</option>{ROLES.map((item) => <option key={item}>{item}</option>)}</select>
           <select className="lx-input" value={status} onChange={(event) => setStatus(event.target.value)}><option value="">All status</option><option>ACTIVE</option><option>INACTIVE</option></select>
           <button className="lx-icon-btn" title="Refresh users" onClick={loadUsers}><RefreshCw size={14} /></button>
         </div>
-        <table className="lx-table"><thead><tr><th>Name</th><th>Login ID</th><th>Role</th><th>Status</th><th>Created</th><th>Updated</th><th></th></tr></thead><tbody>{users.length === 0 && <tr><td colSpan={7} className="lx-empty">No users found.</td></tr>}{users.map((user) => <tr key={user.id}><td>{user.name}</td><td>{user.loginId}</td><td>{user.role}</td><td>{user.status}</td><td>{formatDate(user.createdAt)}</td><td>{formatDate(user.updatedAt)}</td><td><div style={{ display: "flex", gap: 4 }}><button className="lx-icon-btn" title="Edit user" onClick={() => { setEditing(user); setAdding(false); }}><Pencil size={13} /></button><button className="lx-icon-btn" title="Activate or deactivate" onClick={() => toggleStatus(user)}>{user.status === "ACTIVE" ? <ShieldOff size={13} /> : <RefreshCw size={13} />}</button>{user.id !== session.id && <button className="lx-icon-btn" title="Deactivate user" onClick={() => remove(user)}><Trash2 size={13} /></button>}</div></td></tr>)}</tbody></table>
+        {users.length === 0 && !search && !role && !status ? (
+          <div className="users-empty-state"><span className="backup-icon"><Users size={20} /></span><h3>No users yet</h3><p>Create the first account to invite your team to Ledgerix.</p><button className="lx-btn-primary" onClick={() => { setAdding(true); setEditing(null); }}><Plus size={15} /> Create the first user</button></div>
+        ) : <div className="lx-table-wrap"><table className="lx-table responsive-cards"><thead><tr><th>Name</th><th>Login ID</th><th>Role</th><th>Status</th><th>Created</th><th>Updated</th><th>Actions</th></tr></thead><tbody>{users.length === 0 && <tr><td colSpan={7} className="lx-empty">No users match these filters.</td></tr>}{users.map((user) => <tr key={user.id}><td data-label="Name">{user.name}</td><td data-label="Login ID">{user.loginId}</td><td data-label="Role"><span className="status-chip">{user.role}</span></td><td data-label="Status"><span className={`status-chip ${user.status !== "ACTIVE" ? "muted" : ""}`}>{user.status}</span></td><td data-label="Created">{formatDate(user.createdAt)}</td><td data-label="Updated">{formatDate(user.updatedAt)}</td><td data-label="Actions"><div style={{ display: "flex", gap: 4 }}><button className="lx-icon-btn" title="Edit user" onClick={() => { setEditing(user); setAdding(false); }}><Pencil size={13} /></button><button className="lx-icon-btn" title="Activate or deactivate" onClick={() => toggleStatus(user)}>{user.status === "ACTIVE" ? <ShieldOff size={13} /> : <RefreshCw size={13} />}</button>{user.id !== session.id && <button className="lx-icon-btn danger" title="Deactivate user" onClick={() => remove(user)}><Trash2 size={13} /></button>}</div></td></tr>)}</tbody></table></div>}
       </Panel>
     </div>
   );
