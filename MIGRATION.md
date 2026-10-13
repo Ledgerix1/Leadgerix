@@ -1,6 +1,6 @@
 # Ledgerix Data and Authentication Migration
 
-The app now uses Supabase Auth and the `ledgerix-api` Edge Function, with the frontend hosted on Netlify. Inventory data is stored in Supabase PostgreSQL. Existing browser data is not removed by the app, but it is not sent to Supabase automatically.
+The app now uses Supabase Auth and the `ledgerix-api` Edge Function, with the frontend hosted on Render. Inventory data is stored in Supabase PostgreSQL. Existing browser data is not removed by the app, but it is not sent to Supabase automatically.
 
 ## Migration sources
 
