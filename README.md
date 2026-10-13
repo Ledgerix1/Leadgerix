@@ -1,6 +1,6 @@
 # Ledgerix
 
-Ledgerix is a spare-parts audit ledger. Netlify hosts the static Vite/React frontend, Supabase Auth manages sign-in, and a Supabase Edge Function serves the protected inventory API.
+Ledgerix is a spare-parts audit ledger. Render hosts the static Vite/React frontend, Supabase Auth manages sign-in, and a Supabase Edge Function serves the protected inventory API.
 
 ## Local development
 
@@ -17,7 +17,7 @@ npm run dev
 npm run build
 ```
 
-The Edge Function allows `http://localhost:5173` for local development. Netlify builds use the site's `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` environment variables.
+The Edge Function allows `http://localhost:5173` for local development. Render builds use Node.js 22 (pinned in `.node-version`) and the project's `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` environment variables.
 
 ## Supabase setup and deployment
 
@@ -52,16 +52,19 @@ The Edge Function allows `http://localhost:5173` for local development. Netlify 
 
    Supabase injects `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEYS`, and `SUPABASE_SECRET_KEYS` into Edge Functions. The function uses the publishable key to validate signed-in users and the server-only secret key for database operations; never expose the secret key to the frontend or source control.
 
-4. In Netlify, choose **Add new site → Import an existing project** and connect the private GitHub repository. Set the production branch to `master`; Netlify reads `netlify.toml` for `npm run build` and the `dist` publish directory. In **Site configuration → Environment variables**, add `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` for the production deploy context. Trigger a deploy after saving them. These are frontend build settings; do not add the Supabase secret key to Netlify's frontend variables.
+4. Deploy the frontend to Render:
+   - In the Render Dashboard, select **New → Blueprint**, connect this repository, and apply the Blueprint from `render.yaml`. It creates the `ledgerix` static site, builds with `npm ci && npm run build`, publishes `dist`, and rewrites SPA routes to `index.html`.
+   - In the Render service's environment settings, set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. These are public frontend build settings; do not add the Supabase secret key to Render or expose it in any `VITE_` variable.
+   - Render deploys the site on pushes to the connected branch. The build needs both Vite variables configured; changing either requires a new deploy.
 
-5. Once Netlify assigns the site URL (for example, `https://<site-name>.netlify.app`), set `APP_ORIGINS` as a Supabase Edge Function secret to that exact origin, then redeploy `ledgerix-api`:
+5. Once Render assigns the site URL (for example, `https://ledgerix.onrender.com`), set `APP_ORIGINS` as a Supabase Edge Function secret to that exact origin, then redeploy `ledgerix-api`. Include any additional deployment origins that need to call the API, separated by commas:
 
    ```bash
-   npx supabase secrets set APP_ORIGINS=https://<site-name>.netlify.app
+   npx supabase secrets set APP_ORIGINS=https://ledgerix.onrender.com
    npx supabase functions deploy ledgerix-api --use-api
    ```
 
-   Keep `http://localhost:5173` in the function's built-in allowlist for local development. In Supabase **Authentication → URL Configuration**, set the Site URL to your Netlify URL and add it to the redirect URL allowlist.
+   Keep `http://localhost:5173` in the function's built-in allowlist for local development. In Supabase **Authentication → URL Configuration**, set the Site URL to your Render URL and add it to the redirect URL allowlist. If you later connect a custom domain, update `APP_ORIGINS` and the Supabase URL configuration to use that origin.
 
 The Edge Function uses the secret key only server-side and performs role checks before protected database operations. RLS is enabled on the application tables with no browser table access; the browser calls the Edge Function using the publishable key and the signed-in user's token.
 
