@@ -68,8 +68,58 @@ function publicUser(user: Record<string, unknown>) {
   };
 }
 
+function publicRequestSummary(request: Record<string, unknown>) {
+  return {
+    id: request.id,
+    referenceCode: request.reference_code,
+    type: request.request_type,
+    category: request.category,
+    name: request.name,
+    subject: request.subject,
+    status: request.status,
+    createdAt: request.created_at,
+    updatedAt: request.updated_at,
+  };
+}
+
+function publicRequestDetails(request: Record<string, unknown>) {
+  return {
+    ...publicRequestSummary(request),
+    email: request.email,
+    organisation: request.organisation,
+    phone: request.phone,
+    message: request.message,
+    relatedReference: request.related_reference,
+    satisfaction: request.satisfaction,
+  };
+}
+
 function isValidLoginId(value: unknown): value is string {
   return typeof value === "string" && /^[a-z0-9._-]{3,60}$/i.test(value.trim());
+}
+
+async function readLimitedText(request: Request, maxBytes: number): Promise<string | null> {
+  if (!request.body) return "";
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(bytes);
 }
 
 async function main(request: Request) {
@@ -79,6 +129,108 @@ async function main(request: Request) {
   if (!supabaseAuth || !supabaseAdmin) {
     console.error("Missing Supabase URL or injected publishable/secret API keys.");
     return failure(request, 500, "Server configuration error. Check the Edge Function secrets.");
+  }
+
+  const url = new URL(request.url);
+  const path = url.pathname
+    .replace(/^\/functions\/v1\/ledgerix-api(?=\/|$)/, "")
+    .replace(/^\/ledgerix-api(?=\/|$)/, "") || "/";
+
+  if (path === "/public-requests" && request.method === "POST") {
+    const contentLength = Number(request.headers.get("Content-Length") ?? 0);
+    if (contentLength > 12_000) return failure(request, 413, "Request is too large.");
+    let body: Record<string, unknown>;
+    try {
+      const rawBody = await readLimitedText(request, 12_000);
+      if (rawBody === null) return failure(request, 413, "Request is too large.");
+      body = JSON.parse(rawBody);
+      if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("Invalid body.");
+    } catch {
+      return failure(request, 400, "Please check the form fields and try again.");
+    }
+
+    if (typeof body.website === "string" && body.website.trim()) {
+      return failure(request, 400, "Unable to submit this request.");
+    }
+    const allowedCategories: Record<string, string[]> = {
+      contact: ["General enquiry", "Request a demo", "Subscription plans", "Product information", "Other"],
+      support: ["Account & login", "Part master", "Counting & audit records", "Locations", "Permissions", "Other"],
+      complaint: ["Product or service", "Privacy", "Billing", "Other"],
+      feedback: ["General feedback", "Feature suggestion", "Usability feedback", "Bug report", "Other"],
+    };
+    const textField = (key: string, max: number, required = false) => {
+      const rawValue = body[key];
+      const value = typeof rawValue === "string" ? rawValue.trim() : "";
+      if ((required && !value) || value.length > max) return null;
+      return value || null;
+    };
+    const type = typeof body.type === "string" ? body.type : "";
+    const category = typeof body.category === "string" ? body.category : "";
+    const name = textField("name", 120, true);
+    const email = textField("email", 254, true);
+    const organisation = textField("organisation", 160);
+    const phone = textField("phone", 40);
+    const subject = textField("subject", 180, true);
+    const message = textField("message", 5000, true);
+    const relatedReference = textField("relatedReference", 80);
+    const rawSatisfaction = body.satisfaction;
+    if (rawSatisfaction !== null && rawSatisfaction !== undefined &&
+      (typeof rawSatisfaction !== "number" || !Number.isInteger(rawSatisfaction) || rawSatisfaction < 1 || rawSatisfaction > 5)) {
+      return failure(request, 400, "Please check the required fields, email address, and rating.");
+    }
+    const satisfaction: number | null = typeof rawSatisfaction === "number" ? rawSatisfaction : null;
+    if (
+      !allowedCategories[type]?.includes(category) || !name || !email || !subject || !message ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+    ) {
+      return failure(request, 400, "Please check the required fields, email address, and rating.");
+    }
+    const forwardedIp = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+    const clientIp = request.headers.get("cf-connecting-ip") ?? request.headers.get("x-real-ip") ?? forwardedIp;
+    if (!clientIp?.trim() || clientIp.length > 64) return failure(request, 503, "Secure request protection is temporarily unavailable. Please email Ledgerix.");
+    const ipMaterial = new TextEncoder().encode(`${secretKey}:${clientIp.trim()}`);
+    const digest = await crypto.subtle.digest("SHA-256", ipMaterial);
+    const ipHash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+
+    let submitterUserId: string | null = null;
+    const authorization = request.headers.get("Authorization");
+    const accessToken = authorization?.match(/^Bearer\s+(.+)$/i)?.[1];
+    if (accessToken) {
+      const { data: authResult, error: authError } = await supabaseAuth.auth.getUser(accessToken);
+      if (authError || !authResult.user) return failure(request, 401, "Your session has expired. Please sign in again.");
+      const { data: actor, error: actorError } = await supabaseAdmin
+        .from("users")
+        .select("id, status")
+        .eq("auth_user_id", authResult.user.id)
+        .maybeSingle();
+      if (actorError) return failure(request, 500, "Unable to verify your account.");
+      if (!actor || actor.status !== "ACTIVE") return failure(request, 403, "This account is not active.");
+      submitterUserId = actor.id;
+    }
+
+    const { data, error } = await supabaseAdmin.rpc("submit_public_request", {
+      p_ip_hash: ipHash,
+      p_request_type: type,
+      p_category: category,
+      p_name: name,
+      p_email: email,
+      p_organisation: organisation,
+      p_phone: phone,
+      p_subject: subject,
+      p_message: message,
+      p_related_reference: relatedReference,
+      p_satisfaction: satisfaction,
+      p_submitter_user_id: submitterUserId,
+      p_daily_limit: 5,
+    });
+    if (error) {
+      console.error("Unable to save public request:", error.message);
+      return failure(request, 500, "We couldn’t save your request. Please email Ledgerix and try again later.");
+    }
+    const result = Array.isArray(data) ? data[0] : data;
+    if (result?.rate_limited) return failure(request, 429, "The daily submission limit has been reached. Please try again tomorrow or email Ledgerix.");
+    if (!result?.reference_code) return failure(request, 500, "We couldn’t confirm your request. Please email Ledgerix and try again later.");
+    return response(request, { referenceCode: result.reference_code }, 201);
   }
 
   const authorization = request.headers.get("Authorization");
@@ -105,14 +257,73 @@ async function main(request: Request) {
     return failure(request, 403, "This account is not active or has not been provisioned.");
   }
 
-  const url = new URL(request.url);
-  const path = url.pathname
-    .replace(/^\/functions\/v1\/ledgerix-api(?=\/|$)/, "")
-    .replace(/^\/ledgerix-api(?=\/|$)/, "") || "/";
   const method = request.method;
   const admin = actor.role === "ADMIN";
   const canCount = ["ADMIN", "MANAGER", "USER"].includes(actor.role);
   const canEditRecords = canCount;
+
+  if (path === "/public-requests") {
+    if (!admin) return failure(request, 403, "Administrator access is required.");
+    if (method !== "GET") return failure(request, 405, "Method not allowed.");
+    const requestGroups: Record<string, string[]> = {
+      "complaints-feedback": ["complaint", "feedback"],
+      enquiries: ["contact", "support"],
+    };
+    const group = url.searchParams.get("group") ?? "";
+    const requestTypes = requestGroups[group];
+    if (!requestTypes) return failure(request, 400, "Choose a valid request group.");
+    const { data, error } = await supabaseAdmin
+      .from("public_requests")
+      .select("id, reference_code, request_type, category, name, subject, status, created_at, updated_at")
+      .in("request_type", requestTypes)
+      .order("created_at", { ascending: false })
+      .limit(100);
+    if (error) {
+      console.error("Unable to load public requests:", error.message);
+      return failure(request, 500, "Unable to load public requests.");
+    }
+    return response(request, { requests: data.map(publicRequestSummary) });
+  }
+
+  const publicRequestMatch = path.match(/^\/public-requests\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i);
+  if (publicRequestMatch) {
+    if (!admin) return failure(request, 403, "Administrator access is required.");
+    if (method === "GET") {
+      const { data, error } = await supabaseAdmin
+        .from("public_requests")
+        .select("id, reference_code, request_type, category, name, email, organisation, phone, subject, message, related_reference, satisfaction, status, created_at, updated_at")
+        .eq("id", publicRequestMatch[1])
+        .maybeSingle();
+      if (error) return failure(request, 500, "Unable to load request details.");
+      if (!data) return failure(request, 404, "Request not found.");
+      return response(request, { request: publicRequestDetails(data) });
+    }
+    if (method === "PATCH") {
+      let body: Record<string, unknown>;
+      try {
+        const rawBody = await readLimitedText(request, 2_000);
+        if (rawBody === null) return failure(request, 413, "Request is too large.");
+        body = JSON.parse(rawBody);
+        if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("Invalid body.");
+      } catch {
+        return failure(request, 400, "Choose a valid request status.");
+      }
+      const status = String(body.status);
+      if (!["OPEN", "IN_PROGRESS", "RESOLVED", "CLOSED"].includes(status)) {
+        return failure(request, 400, "Choose a valid request status.");
+      }
+      const { data, error } = await supabaseAdmin
+        .from("public_requests")
+        .update({ status })
+        .eq("id", publicRequestMatch[1])
+        .select("id, reference_code, request_type, category, name, email, organisation, phone, subject, message, related_reference, satisfaction, status, created_at, updated_at")
+        .maybeSingle();
+      if (error) return failure(request, 400, "Unable to update request status.");
+      if (!data) return failure(request, 404, "Request not found.");
+      return response(request, { request: publicRequestDetails(data) });
+    }
+    return failure(request, 405, "Method not allowed.");
+  }
 
   if (path === "/me" && method === "GET") {
     return response(request, { user: publicUser(actor) });

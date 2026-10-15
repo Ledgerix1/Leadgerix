@@ -167,8 +167,17 @@ export async function requestLocalApi(path, { method = "GET", body } = {}) {
     : null;
   return accessState((state) => {
     const user = requireUser(state);
+    const requestPath = path.split("?")[0];
     if (path === "/me" && method === "GET") return { user: publicUser(user) };
     if (path === "/inventory" && method === "GET") return { parts: state.parts, records: state.records };
+    if (requestPath === "/public-requests") {
+      if (user.role !== "ADMIN") throw new Error("Administrator access is required.");
+      if (method === "GET") return { requests: [] };
+    }
+    if (/^\/public-requests\//.test(requestPath)) {
+      if (user.role !== "ADMIN") throw new Error("Administrator access is required.");
+      throw new Error("No public request is stored in this local demo.");
+    }
     if (path === "/parts" && method === "POST") {
       const partNumber = body.partNumber.trim().toUpperCase();
       if (state.parts.some((part) => part.partNumber === partNumber)) throw new Error("Part number already exists.");

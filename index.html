@@ -3,7 +3,28 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Ledgerix</title>
+    <meta name="theme-color" content="#eeeeee" />
+    <script>
+      (() => {
+        let theme = "LIGHT";
+        try {
+          const savedTheme = localStorage.getItem("ledgerix-theme");
+          if (savedTheme === "LIGHT" || savedTheme === "DARK") theme = savedTheme;
+          else if (window.matchMedia?.("(prefers-color-scheme: dark)")?.matches) theme = "DARK";
+        } catch {
+          if (window.matchMedia?.("(prefers-color-scheme: dark)")?.matches) theme = "DARK";
+        }
+        document.documentElement.dataset.theme = theme;
+        document.documentElement.style.colorScheme = theme === "DARK" ? "dark" : "light";
+      })();
+    </script>
+    <meta name="application-name" content="Ledgerix" />
+    <meta name="description" content="Ledgerix helps automobile dealerships structure spare-parts audits, physical counts, and inventory review." />
+    <meta property="og:image" content="/brand/ledgerix-logo-full.png" />
+    <meta property="og:image:alt" content="Ledgerix logo — Spare Parts Audit Ledger" />
+    <link rel="icon" type="image/png" href="/brand/ledgerix-mark.png" />
+    <link rel="apple-touch-icon" href="/brand/ledgerix-mark.png" />
+    <title>Ledgerix | Spare Parts Audit Workspace</title>
   </head>
   <body>
     <div id="root"></div>

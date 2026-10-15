@@ -1,6 +1,14 @@
 export const THEMES = {
-  LIGHT: { bg: "#f7faf7", panel: "#ffffff", border: "#dce8dc", text: "#0f1f0f", muted: "#4a5c4a", accent: "#059212", danger: "#dc2626", good: "#059212" },
-  DARK:  { bg: "#141a15", panel: "#1c251d", border: "#344536", text: "#eaf3e9", muted: "#a5b7a4", accent: "#06d001", danger: "#dc2626", good: "#9bec00" },
+  LIGHT: {
+    bg: "#eeeeee", panel: "#ffffff", border: "#e5dce0", text: "#262127", muted: "#71676d",
+    accent: "#ff597b", primaryVivid: "#ff8e9e", primaryStrong: "#c92c55", primaryInk: "#3d1020",
+    danger: "#c43e53", good: "#287454",
+  },
+  DARK: {
+    bg: "#191619", panel: "#231e22", border: "#40353b", text: "#f4edf0", muted: "#c3b4bb",
+    accent: "#ff7796", primaryVivid: "#ff9caf", primaryStrong: "#ff9caf", primaryInk: "#34111b",
+    danger: "#f17882", good: "#7bc19b",
+  },
 };
 
 const uid = () => Math.random().toString(36).slice(2, 10);

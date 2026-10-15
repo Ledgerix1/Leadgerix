@@ -8,13 +8,14 @@ import {
   Search,
   DatabaseBackup,
   LogOut,
-  BookOpen,
   Moon,
   Sun,
   Users,
   Menu,
   PanelLeftClose,
   X,
+  MessageSquare,
+  Mail,
 } from "lucide-react";
 import DashboardHome from "../pages/DashboardHome";
 import Counting from "../pages/Counting";
@@ -24,7 +25,10 @@ import Locations from "../pages/Locations";
 import SearchParts from "../pages/SearchParts";
 import Backup from "../pages/Backup";
 import UserManagement from "../pages/UserManagement";
+import PublicRequests from "../pages/PublicRequests";
 import { PERMISSIONS, hasPermission } from "../data/permissions";
+import useScrollReveal from "../hooks/useScrollReveal";
+import BrandLogo from "../components/BrandLogo";
 
 const pageDetails = {
   DASHBOARD: ["Good to see you", "Your inventory audit, at a glance."],
@@ -35,6 +39,8 @@ const pageDetails = {
   SEARCH: ["Find a part", "Look up part details and its counting history."],
   BACKUP: ["Data & backup", "Keep your shared inventory safe and portable."],
   USERS: ["Team access", "Manage the people who work in Ledgerix."],
+  PUBLIC_FEEDBACK: ["Complaints & feedback", "Review and manage the latest feedback and complaint tickets."],
+  PUBLIC_ENQUIRIES: ["Enquiries", "Review and manage contact enquiries and support requests."],
 };
 
 export default function Dashboard({
@@ -69,6 +75,8 @@ export default function Dashboard({
     SEARCH: PERMISSIONS.SEARCH_VIEW,
     BACKUP: PERMISSIONS.BACKUP_EXPORT,
     USERS: PERMISSIONS.USERS_MANAGE,
+    PUBLIC_FEEDBACK: PERMISSIONS.PUBLIC_REQUESTS_MANAGE,
+    PUBLIC_ENQUIRIES: PERMISSIONS.PUBLIC_REQUESTS_MANAGE,
   };
   const unauthorizedView = viewPermissions[view] && !can(viewPermissions[view]);
 
@@ -80,8 +88,14 @@ export default function Dashboard({
       "--text": t.text,
       "--muted": t.muted,
       "--accent": t.accent,
+      "--primary": t.accent,
+      "--primary-vivid": t.primaryVivid,
+      "--primary-strong": t.primaryStrong,
+      "--primary-ink": t.primaryInk,
       "--danger": t.danger,
+      "--danger-color": t.danger,
       "--good": t.good,
+      "--success-color": t.good,
     }}>
       <Sidebar view={view} setView={(nextView) => { setView(nextView); setMobileOpen(false); }}
         role={session.role} collapsed={collapsed} mobileOpen={mobileOpen} />
@@ -101,12 +115,24 @@ export default function Dashboard({
           mobileOpen={mobileOpen}
         />
         <main className="lx-content">
-          <div className="page-heading">
+          <div className={`page-heading ${view === "DASHBOARD" ? "dashboard-page-heading" : ""}`}>
             <div>
               <h1 className="page-title">{pageDetails[view]?.[0] || "Ledgerix workspace"}</h1>
               <p>{pageDetails[view]?.[1]}</p>
             </div>
-            {view === "DASHBOARD" && <span className="live-indicator"><span /> Live inventory</span>}
+            {view === "DASHBOARD" && <div className="dashboard-heading-tools">
+              {can(PERMISSIONS.COUNTING_CREATE) && (
+                <button className="lx-btn-primary" onClick={() => setView("COUNTING")}>
+                  <ClipboardList size={15} /> Start a count
+                </button>
+              )}
+              {can(PERMISSIONS.SEARCH_VIEW) && (
+                <button className="lx-btn-secondary" onClick={() => setView("SEARCH")}>
+                  <Search size={15} /> Find a part
+                </button>
+              )}
+              <span className="live-indicator"><span /> Live inventory</span>
+            </div>}
           </div>
           {unauthorizedView && <Unauthorized />}
           {!unauthorizedView && view === "DASHBOARD" && <DashboardHome parts={parts} records={records} />}
@@ -128,6 +154,12 @@ export default function Dashboard({
           {!unauthorizedView && view === "USERS" && can(PERMISSIONS.USERS_MANAGE) && (
             <UserManagement session={session} notify={notify} />
           )}
+          {!unauthorizedView && view === "PUBLIC_FEEDBACK" && can(PERMISSIONS.PUBLIC_REQUESTS_MANAGE) && (
+            <PublicRequests group="complaints-feedback" notify={notify} />
+          )}
+          {!unauthorizedView && view === "PUBLIC_ENQUIRIES" && can(PERMISSIONS.PUBLIC_REQUESTS_MANAGE) && (
+            <PublicRequests group="enquiries" notify={notify} />
+          )}
         </main>
       </div>
       {toast && <Toast toast={toast} />}
@@ -148,12 +180,14 @@ function Sidebar({ view, setView, role, collapsed, mobileOpen }) {
     { id: "LOCATIONS", label: "Locations", icon: MapPin, permission: PERMISSIONS.LOCATIONS_VIEW },
     { id: "SEARCH", label: "Search part", icon: Search, permission: PERMISSIONS.SEARCH_VIEW },
     { id: "BACKUP", label: "Backup", icon: DatabaseBackup, permission: PERMISSIONS.BACKUP_EXPORT },
+    { id: "PUBLIC_FEEDBACK", label: "Complaints & feedback", icon: MessageSquare, permission: PERMISSIONS.PUBLIC_REQUESTS_MANAGE },
+    { id: "PUBLIC_ENQUIRIES", label: "Enquiries", icon: Mail, permission: PERMISSIONS.PUBLIC_REQUESTS_MANAGE },
     { id: "USERS", label: "User management", icon: Users, permission: PERMISSIONS.USERS_MANAGE },
   ];
   return (
     <aside className={`lx-sidebar ${collapsed ? "collapsed" : ""} ${mobileOpen ? "mobile-open" : ""}`}>
       <button className="lx-brand" onClick={() => setView("DASHBOARD")} aria-label="Ledgerix dashboard">
-        <span className="lx-brand-mark"><BookOpen size={17} strokeWidth={2.2} /></span>
+        <span className="lx-brand-mark"><BrandLogo variant="compact" alt="" width={44} height={44} /></span>
         <span className="lx-brand-name">Ledgerix<small>INVENTORY AUDIT</small></span>
       </button>
       <div className="nav-section-label">WORKSPACE</div>
@@ -165,7 +199,7 @@ function Sidebar({ view, setView, role, collapsed, mobileOpen }) {
           </button>
         ))}
       </nav>
-      <div className="sidebar-footer"><span className="sidebar-footer-mark"><BookOpen size={13} /></span><span>Spare parts, accounted for.</span></div>
+      <div className="sidebar-footer"><span className="sidebar-footer-mark"><BrandLogo variant="mark" alt="" width={25} height={25} /></span><span>Spare parts, accounted for.</span></div>
     </aside>
   );
 }
@@ -175,6 +209,7 @@ function TopBar({ session, themeName, setThemeName, onLogout, view, onMenu, coll
     DASHBOARD: "Overview", COUNTING: "New count", LIVESHEET: "Counting activity",
     PARTMASTER: "Catalog", LOCATIONS: "By location", SEARCH: "Part lookup",
     BACKUP: "Backup", USERS: "Team",
+    PUBLIC_FEEDBACK: "Complaints & feedback", PUBLIC_ENQUIRIES: "Enquiries",
   };
   const initials = (session.name || session.loginId || "U").trim().slice(0, 1).toUpperCase();
   return (
@@ -187,7 +222,7 @@ function TopBar({ session, themeName, setThemeName, onLogout, view, onMenu, coll
         <span className="breadcrumb">Workspace <span>/</span> <strong>{titles[view]}</strong></span>
       </div>
       <div className="topbar-right">
-        <button className="lx-icon-btn theme-toggle" title="Toggle theme" aria-label="Toggle theme"
+        <button className="lx-icon-btn theme-toggle" title={`Switch to ${themeName === "LIGHT" ? "dark" : "light"} mode`} aria-label={`Switch to ${themeName === "LIGHT" ? "dark" : "light"} mode`} aria-pressed={themeName === "DARK"}
           onClick={() => setThemeName(themeName === "LIGHT" ? "DARK" : "LIGHT")}>
           {themeName === "LIGHT" ? <Moon size={16} /> : <Sun size={16} />}
         </button>
@@ -203,8 +238,9 @@ function TopBar({ session, themeName, setThemeName, onLogout, view, onMenu, coll
 }
 
 export function Panel({ title, children, right, className = "" }) {
+  const revealRef = useScrollReveal();
   return (
-    <section className={`lx-panel ${className}`}>
+    <section ref={revealRef} className={`lx-panel scroll-reveal ${className}`}>
       {(title || right) && <div className="lx-panel-heading">{title && <h2>{title}</h2>}{right}</div>}
       {children}
     </section>
