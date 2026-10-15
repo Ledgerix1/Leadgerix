@@ -1,6 +1,6 @@
 # Ledgerix
 
-Ledgerix is a spare-parts audit ledger. Render hosts the static Vite/React frontend, Supabase Auth manages sign-in, and a Supabase Edge Function serves the protected inventory API.
+Ledgerix is a spare-parts audit ledger. Render hosts the Vite/React frontend, Supabase Auth manages sign-in, and a Supabase Edge Function serves protected inventory operations. The public site includes the homepage, plans, contact, help, support, complaints, and feedback routes.
 
 ## Local development
 
@@ -25,6 +25,8 @@ Demo sign-in:
 
 Changes made in this mode stay in this browser and do not affect Supabase or the deployed app. To restore the original sample data, open your browser's developer tools, go to **Application → IndexedDB**, delete `ledgerix-local-v1`, and reload the page. Do not deploy a build made with the `localdb` mode.
 
+Public contact and support submissions are disabled in local demo mode, even if Supabase frontend variables are present. This prevents demo browsing from writing requests to the configured live project.
+
 ### Connect to Supabase
 
 Copy `.env.example` to `.env.local` for Supabase-backed local development. The project URL and publishable key are already included; replace the publishable key if you rotate it. Vite exposes `VITE_` variables to the browser, so only the publishable key belongs there—never put the Supabase secret key in a `VITE_` variable. This mode connects to the configured Supabase Edge Function and database, which must be deployed first.
@@ -34,6 +36,7 @@ This app is a Vite/React SPA, not Next.js: Next.js `NEXT_PUBLIC_` variables, `pa
 ```bash
 npm run dev
 npm run build
+npm run test:pricing
 ```
 
 The Edge Function allows `http://localhost:5173` for local development. Render builds use Node.js 22 (pinned in `.node-version`) and the project's `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` environment variables.
@@ -41,6 +44,7 @@ The Edge Function allows `http://localhost:5173` for local development. Render b
 ## Supabase setup and deployment
 
 1. In the Supabase Dashboard **SQL Editor**, apply `database/migrations/001_initial_schema.sql` only if the Ledgerix schema is not already installed. Then apply `database/migrations/002_supabase_auth_and_api.sql`.
+   Apply `database/migrations/003_public_requests.sql` to enable public contact, support, complaint, and feedback submissions. This is an additive migration; do not apply it automatically to production without reviewing the SQL.
 2. Create Supabase Auth accounts for existing users. Supabase Auth owns passwords now, so users must receive new Supabase Auth passwords; old bcrypt hashes cannot be transferred as working Auth passwords. For each user, add a confirmed Auth user whose email is `<loginId>@ledgerix.invalid`. Then link those accounts to existing Ledgerix profiles in the SQL Editor:
 
    ```sql
@@ -86,5 +90,11 @@ The Edge Function allows `http://localhost:5173` for local development. Render b
    Keep `http://localhost:5173` in the function's built-in allowlist for local development. In Supabase **Authentication → URL Configuration**, set the Site URL to your Render URL and add it to the redirect URL allowlist. If you later connect a custom domain, update `APP_ORIGINS` and the Supabase URL configuration to use that origin.
 
 The Edge Function uses the secret key only server-side and performs role checks before protected database operations. RLS is enabled on the application tables with no browser table access; the browser calls the Edge Function using the publishable key and the signed-in user's token.
+
+Public request submissions use the same Edge Function at `POST /public-requests`. The function validates the submitted fields, applies a five-submission-per-day IP limit, and stores requests in the RLS-protected `public_requests` table. Only the server-side `service_role` can access that table. After applying migration `003_public_requests.sql`, deploy the `ledgerix-api` function to enable form submissions and the protected request-management endpoints.
+
+ADMIN users can review the latest complaints and feedback in **Complaints & feedback**, and contact enquiries and support requests in **Enquiries**. Each queue shows ticket status and opens the complete submission details; ADMINs can update a ticket to Open, In progress, Resolved, or Closed. These views use the protected `ledgerix-api` endpoints and are empty in local demo mode. There are no outbound email notifications or formally monitored response times. Assign an owner to review the queues, define retention and deletion procedures, and confirm a response policy before relying on the forms operationally. Requests can still be sent directly to `ledgerix1@gmail.com` if the queue is unavailable.
+
+Product copy on the public website follows the functionality visible in the current repository and the provided feature brief. The referenced `LEDGERIX_Client_Pitch_Deck.pptx` was not included in the workspace or supplied attachment files, so it could not be used to verify additional product claims.
 
 Existing browser `localStorage` data is not uploaded automatically. Download a Ledgerix JSON backup before switching; an ADMIN can restore it from the Backup screen. Restore replaces the shared live inventory for all users. See [MIGRATION.md](MIGRATION.md) for details.

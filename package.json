@@ -7,6 +7,7 @@
     "dev": "vite",
     "dev:local": "vite --mode localdb",
     "build": "vite build",
+    "test:pricing": "node tests/pricing.test.js",
     "preview": "vite preview",
     "create-admin": "npm run create-admin --prefix backend"
   },

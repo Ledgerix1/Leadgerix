@@ -2,6 +2,7 @@ import React, { useMemo } from "react";
 import { Activity, MapPin, PackageCheck, PackageOpen, TrendingUp } from "lucide-react";
 import { Panel } from "../layouts/Dashboard";
 import { money, timestampValue } from "../data/constants";
+import useScrollReveal from "../hooks/useScrollReveal";
 
 export default function DashboardHome({ parts, records }) {
   const totalQty = records.reduce((sum, record) => sum + Number(record.qty || 0), 0);
@@ -33,13 +34,7 @@ export default function DashboardHome({ parts, records }) {
   return (
     <>
       <div className="dashboard-kpis">
-        {stats.map(({ label, value, note, icon: Icon, warn }) => (
-          <article key={label} className="kpi-card">
-            <div className="kpi-top"><span>{label}</span><span className="kpi-icon"><Icon size={17} /></span></div>
-            <div className="kpi-value" style={warn ? { color: "var(--danger)" } : undefined}>{value}</div>
-            <div className="kpi-note">{note}</div>
-          </article>
-        ))}
+        {stats.map((stat, index) => <KpiCard key={stat.label} stat={stat} index={index} />)}
       </div>
       <div className="dashboard-grid">
         <Panel title="Value by location">
@@ -78,5 +73,22 @@ export default function DashboardHome({ parts, records }) {
         </Panel>
       </div>
     </>
+  );
+}
+
+function KpiCard({ stat, index }) {
+  const revealRef = useScrollReveal();
+  const { label, value, note, icon: Icon, warn } = stat;
+
+  return (
+    <article
+      ref={revealRef}
+      className="kpi-card scroll-reveal"
+      style={{ "--reveal-delay": `${index * 55}ms` }}
+    >
+      <div className="kpi-top"><span>{label}</span><span className="kpi-icon"><Icon size={17} /></span></div>
+      <div className="kpi-value" style={warn ? { color: "var(--danger)" } : undefined}>{value}</div>
+      <div className="kpi-note">{note}</div>
+    </article>
   );
 }
