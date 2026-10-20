@@ -114,7 +114,6 @@ export default function LoginModal({
             maxLength={48}
             required
           />
-          <small className="login-organisation-hint">For the primary manager, use the same username as the Login ID. Platform administrators use <strong>ledgerix</strong>.</small>
         </>}
         <label className="lx-label" htmlFor="login-password">Password</label>
         <div className="password-field">
