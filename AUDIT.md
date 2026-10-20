@@ -1,4 +1,4 @@
-# Ledgerix UI audit
+# Leadgerix UI audit
 
 ## Inspection scope
 
