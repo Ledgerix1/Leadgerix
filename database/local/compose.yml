@@ -1,0 +1,22 @@
+services:
+  postgres:
+    image: postgres:17.11
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ledgerix_local_owner
+      POSTGRES_PASSWORD: ${LEDGERIX_LOCAL_POSTGRES_PASSWORD:?Run npm run db:local:configure first}
+      POSTGRES_DB: ledgerix_dev
+      LEDGERIX_LOCAL_RUNTIME_PASSWORD: ${LEDGERIX_LOCAL_RUNTIME_PASSWORD:?Run npm run db:local:configure first}
+    ports:
+      - "127.0.0.1:${LEDGERIX_LOCAL_POSTGRES_PORT:-5436}:5432"
+    volumes:
+      - ledgerix_local_pgdata:/var/lib/postgresql/data
+      - ./init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ledgerix_local_owner -d ledgerix_dev"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  ledgerix_local_pgdata:

@@ -4,6 +4,8 @@ const databaseName = "ledgerix-local-v1";
 const storeName = "app-state";
 const demoLoginId = "admin";
 const demoPassword = "Ledgerix123!";
+const demoPlatformAdminLoginId = "platform-admin";
+const demoPlatformAdminPassword = "LocalPlatform123!";
 
 function id() {
   return crypto.randomUUID();
@@ -40,7 +42,10 @@ async function makeUser(name, loginId, password, role = "ADMIN") {
 }
 
 async function initialState() {
-  const users = [await makeUser("Local Administrator", demoLoginId, demoPassword)];
+  const users = [
+    await makeUser("Local Administrator", demoLoginId, demoPassword),
+    await makeUser("Local Platform Administrator", demoPlatformAdminLoginId, demoPlatformAdminPassword, "PLATFORM_ADMIN"),
+  ];
   const locations = ["STORE-A1", "STORE-B2", "WORKSHOP", "WAREHOUSE"];
   const parts = Array.from({ length: 1000 }, (_, index) => {
     const sequence = String(index + 1).padStart(5, "0");
@@ -81,7 +86,7 @@ function openDatabase() {
       const request = indexedDB.open(databaseName, 1);
       request.onupgradeneeded = () => request.result.createObjectStore(storeName);
       request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error || new Error("Could not open the local Ledgerix database."));
+      request.onerror = () => reject(request.error || new Error("Could not open the local Leadgerix database."));
     });
   }
   return databasePromise;
@@ -99,6 +104,11 @@ async function accessState(update) {
     request.onsuccess = () => {
       try {
         const state = request.result || structuredClone(seed);
+        state.users ||= [];
+        if (!state.users.some((user) => user.loginId === demoPlatformAdminLoginId)) {
+          const localPlatformAdmin = seed.users.find((user) => user.loginId === demoPlatformAdminLoginId);
+          if (localPlatformAdmin) state.users.push(structuredClone(localPlatformAdmin));
+        }
         result = update(state);
         store.put(state, "state");
       } catch (error) {
@@ -106,15 +116,18 @@ async function accessState(update) {
         reject(error);
       }
     };
-    request.onerror = () => reject(request.error || new Error("Could not read local Ledgerix data."));
+    request.onerror = () => reject(request.error || new Error("Could not read local Leadgerix data."));
     transaction.oncomplete = () => resolve(result);
-    transaction.onerror = () => reject(transaction.error || new Error("Could not update local Ledgerix data."));
-    transaction.onabort = () => reject(transaction.error || new Error("Local Ledgerix data update was cancelled."));
+    transaction.onerror = () => reject(transaction.error || new Error("Could not update local Leadgerix data."));
+    transaction.onabort = () => reject(transaction.error || new Error("Local Leadgerix data update was cancelled."));
   });
 }
 
 export const localDatabaseEnabled = import.meta.env.VITE_LOCAL_DB === "true";
-export const localDemoCredentials = { loginId: demoLoginId, password: demoPassword };
+export const localDemoCredentials = Object.freeze([
+  Object.freeze({ label: "Organisation administrator", loginId: demoLoginId, password: demoPassword }),
+  Object.freeze({ label: "Platform administrator", loginId: demoPlatformAdminLoginId, password: demoPlatformAdminPassword }),
+]);
 
 export async function getLocalSession() {
   return accessState((state) => {
@@ -168,14 +181,62 @@ export async function requestLocalApi(path, { method = "GET", body } = {}) {
   return accessState((state) => {
     const user = requireUser(state);
     const requestPath = path.split("?")[0];
-    if (path === "/me" && method === "GET") return { user: publicUser(user) };
+    if (path === "/me" && method === "GET") return { user: {
+      ...publicUser(user),
+      phoneNumber: user.phoneNumber || null,
+      address: user.address || null,
+      designation: user.designation || null,
+      profilePictureUrl: user.profilePictureUrl || null,
+      email: null,
+      emailNote: "A personal email address is not stored for this account. Your username is used to sign in.",
+      canChangeLoginId: user.role !== "PLATFORM_ADMIN" && !user.isPrimaryManager,
+      organisation: user.role === "PLATFORM_ADMIN" ? null : { id: "local-organisation", name: "Local demo organisation", slug: "ledgerix" },
+    } };
+    if (path === "/me" && method === "PATCH") {
+      const allowed = new Set(["name", "loginId", "phoneNumber", "address", "designation"]);
+      if (!body || Object.keys(body).length === 0 || Object.keys(body).some((key) => !allowed.has(key))) throw new Error("Only permitted personal profile fields can be changed here.");
+      if (body.name !== undefined && (typeof body.name !== "string" || !body.name.trim() || body.name.trim().length > 120)) throw new Error("Enter a name between 1 and 120 characters.");
+      if (body.loginId !== undefined) {
+        const loginId = typeof body.loginId === "string" ? body.loginId.trim().toLowerCase() : "";
+        if (user.role === "PLATFORM_ADMIN" || user.isPrimaryManager) throw new Error("This username must be changed through its account administration workflow.");
+        if (!/^[a-z0-9._-]{3,60}$/.test(loginId)) throw new Error("Use 3–60 lowercase letters, numbers, dots, underscores, or dashes.");
+        if (state.users.some((item) => item.id !== user.id && item.loginId.toLowerCase() === loginId)) throw new Error("That username is already used in this organisation.");
+        user.loginId = loginId;
+      }
+      for (const [field, max] of [["phoneNumber", 40], ["address", 1000], ["designation", 120]]) {
+        if (body[field] !== undefined && body[field] !== null && (typeof body[field] !== "string" || body[field].trim().length > max)) throw new Error(`Check the ${field} field and try again.`);
+      }
+      for (const [field, value] of Object.entries(body)) user[field] = field === "name" ? value.trim() : typeof value === "string" ? value.trim() || null : null;
+      user.updatedAt = new Date().toISOString();
+      return { user: {
+        ...publicUser(user), phoneNumber: user.phoneNumber || null, address: user.address || null,
+        designation: user.designation || null, profilePictureUrl: user.profilePictureUrl || null,
+        email: null, emailNote: "A personal email address is not stored for this account. Your username is used to sign in.",
+        canChangeLoginId: user.role !== "PLATFORM_ADMIN" && !user.isPrimaryManager,
+        organisation: user.role === "PLATFORM_ADMIN" ? null : { id: "local-organisation", name: "Local demo organisation", slug: "ledgerix" },
+      } };
+    }
+    if (path === "/me/profile-picture" && method === "POST") {
+      if (!new Set(["image/png", "image/jpeg", "image/webp"]).has(body?.contentType) ||
+        typeof body?.dataUrl !== "string" || body.dataUrl.length > 3_000_000 || !body.dataUrl.startsWith(`data:${body.contentType};base64,`)) {
+        throw new Error("Choose a PNG, JPEG, or WebP image no larger than 2 MiB.");
+      }
+      user.profilePictureUrl = body.dataUrl;
+      user.updatedAt = new Date().toISOString();
+      return { profilePictureUrl: user.profilePictureUrl };
+    }
+    if (path === "/me/profile-picture" && method === "DELETE") {
+      user.profilePictureUrl = null;
+      user.updatedAt = new Date().toISOString();
+      return { profilePictureUrl: null };
+    }
     if (path === "/inventory" && method === "GET") return { parts: state.parts, records: state.records };
     if (requestPath === "/public-requests") {
-      if (user.role !== "ADMIN") throw new Error("Administrator access is required.");
+      if (user.role !== "PLATFORM_ADMIN") throw new Error("Platform administrator access is required.");
       if (method === "GET") return { requests: [] };
     }
     if (/^\/public-requests\//.test(requestPath)) {
-      if (user.role !== "ADMIN") throw new Error("Administrator access is required.");
+      if (user.role !== "PLATFORM_ADMIN") throw new Error("Platform administrator access is required.");
       throw new Error("No public request is stored in this local demo.");
     }
     if (path === "/parts" && method === "POST") {

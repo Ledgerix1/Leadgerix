@@ -1,4 +1,5 @@
 import { PLAN_CONFIG } from "../config/plans.js";
+export { resolveTier, validateCustomQuantities } from "../../supabase/functions/_shared/subscriptionPlans.js";
 
 const currencyFormatter = new Intl.NumberFormat("en-IN", {
   style: "currency",
@@ -19,31 +20,6 @@ export function calculateTotal(annualPriceINR, years) {
   const total = annualPriceINR * years;
   if (!Number.isSafeInteger(total)) throw new RangeError("Subscription total is too large.");
   return total;
-}
-
-export function validateCustomQuantities(quantities) {
-  const labels = {
-    managers: "Manager accounts",
-    users: "User accounts",
-    viewers: "Viewer accounts",
-    listings: "Active product-parts listings",
-  };
-  const errors = {};
-  for (const [key, label] of Object.entries(labels)) {
-    const value = quantities?.[key];
-    if (!Number.isSafeInteger(value) || value < 0) errors[key] = `${label} must be a whole number of zero or more.`;
-  }
-  return errors;
-}
-
-export function resolveTier(quantities) {
-  if (Object.keys(validateCustomQuantities(quantities)).length) return null;
-  return PLAN_CONFIG.tiers.find((tier) =>
-    quantities.managers <= tier.managers &&
-    quantities.users <= tier.users &&
-    quantities.viewers <= tier.viewers &&
-    quantities.listings <= tier.listings
-  ) ?? null;
 }
 
 export function createCheckoutSummary(plan, years) {

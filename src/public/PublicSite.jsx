@@ -27,9 +27,9 @@ function Reveal({ as: Tag = "section", className = "", children, delay = 0, ...p
 }
 
 function Brand({ onNavigate, shortTagline = false, loading = "eager" }) {
-  return <A to="/" onNavigate={onNavigate} className="public-brand" aria-label="Ledgerix home">
+  return <A to="/" onNavigate={onNavigate} className="public-brand" aria-label="Leadgerix home">
     <BrandLogo variant="compact" className="public-brand-icon" alt="" width={42} height={42} loading={loading} />
-    <span>Ledgerix<small>{shortTagline ? "SPARE PARTS AUDIT" : "SPARE PARTS AUDIT LEDGER"}</small></span>
+    <span>Leadgerix<small>{shortTagline ? "SPARE PARTS AUDIT" : "SPARE PARTS AUDIT LEDGER"}</small></span>
   </A>;
 }
 
@@ -80,7 +80,7 @@ function PublicNav({ path, session, onNavigate, themeName, setThemeName }) {
         {themeName === "LIGHT" ? <Moon size={16} aria-hidden="true" /> : <Sun size={16} aria-hidden="true" />}
         <span>{themeName === "LIGHT" ? "Dark mode" : "Light mode"}</span>
       </button>
-      <A to={session ? "/dashboard" : "/login"} onNavigate={navigateAndClose} className="public-nav-cta">{session ? "Dashboard" : "Login to Ledgerix"}<ArrowUpRight size={15} /></A>
+      <A to={session ? "/dashboard" : "/login"} onNavigate={navigateAndClose} className="public-nav-cta">{session ? "Dashboard" : "Login to Leadgerix"}<ArrowUpRight size={15} /></A>
       <button ref={mobileToggle} className="public-mobile-toggle" type="button" aria-label={mobileOpen ? "Close navigation menu" : "Open navigation menu"} aria-expanded={mobileOpen} aria-controls="public-navigation-links" onClick={() => setMobileOpen((open) => !open)}>
         {mobileOpen ? <X size={21} /> : <Menu size={21} />}
       </button>
@@ -96,7 +96,7 @@ function PublicFooter({ onNavigate }) {
       <div><h3>Support</h3><A to="/contact" onNavigate={onNavigate}>Contact us</A><A to="/help" onNavigate={onNavigate}>Help centre</A><A to="/support" onNavigate={onNavigate}>Support request</A><A to="/complaints" onNavigate={onNavigate}>Complaints</A><A to="/feedback" onNavigate={onNavigate}>Feedback</A><A to="/login" onNavigate={onNavigate}>Login</A></div>
       <div className="public-footer-contact"><h3>Get in touch</h3><a href={`mailto:${PUBLIC_INFO.email}`}>{PUBLIC_INFO.email}</a>{PUBLIC_INFO.phones.map((phone) => <a key={phone.href} href={phone.href}>{phone.display}</a>)}<span>{PUBLIC_INFO.address}</span></div>
     </div>
-    <div className="public-footer-bottom"><span>© {new Date().getFullYear()} Ledgerix</span><span>Structured stock audits for dealership teams.</span></div>
+    <div className="public-footer-bottom"><span>© {new Date().getFullYear()} Leadgerix</span><span>Structured stock audits for dealership teams.</span></div>
   </footer>;
 }
 
@@ -131,18 +131,18 @@ function HomePage({ onNavigate }) {
         <div className="public-hero-orbit public-hero-orbit-one" /><div className="public-hero-orbit public-hero-orbit-two" />
         <div className="public-container public-hero-grid">
           <div className="public-hero-copy">
-            <BrandLogo variant="full" className="public-hero-logo" alt="Ledgerix — Spare Parts Audit Ledger" width={240} height={240} />
+            <BrandLogo variant="full" className="public-hero-logo" alt="Leadgerix — Spare Parts Audit Ledger" width={240} height={240} />
             <span className="public-eyebrow"><Sparkles size={14} /> Inventory audit workspace</span>
             <h1>Bring clarity, control and consistency to <em>spare parts audits.</em></h1>
             <p>Organise part masters, physical counting, review, and follow-up for unmatched stock records in one structured workflow.</p>
-            <div className="public-hero-actions"><ButtonLink to="/#features" onNavigate={onNavigate}>Explore Ledgerix <ArrowRight size={17} /></ButtonLink><ButtonLink to="/login" onNavigate={onNavigate} variant="quiet">Login to Dashboard <ArrowUpRight size={16} /></ButtonLink></div>
+            <div className="public-hero-actions"><ButtonLink to="/#features" onNavigate={onNavigate}>Explore Leadgerix <ArrowRight size={17} /></ButtonLink><ButtonLink to="/login" onNavigate={onNavigate} variant="quiet">Login to Dashboard <ArrowUpRight size={16} /></ButtonLink></div>
             <A to="/contact?type=demo" onNavigate={onNavigate} className="public-text-link">Request a demo <ArrowRight size={15} /></A>
             <div className="public-hero-proof"><span><Check size={14} /> Structured count records</span><span><Check size={14} /> Role-aware review</span><span><Check size={14} /> Unmatched part follow-up</span></div>
           </div>
-          <div className="public-preview-wrap" aria-label="Illustrative Ledgerix audit dashboard preview">
+          <div className="public-preview-wrap" aria-label="Illustrative Leadgerix audit dashboard preview">
             <div className="public-preview-glow" />
             <div className="public-preview-window">
-              <div className="preview-topbar"><div className="preview-brand-dot"><BrandLogo variant="mark" alt="" width={20} height={20} /></div><div><strong>Ledgerix</strong><small>Inventory overview</small></div><span className="preview-live-pill"><i /> Illustrative</span></div>
+              <div className="preview-topbar"><div className="preview-brand-dot"><BrandLogo variant="mark" alt="" width={20} height={20} /></div><div><strong>Leadgerix</strong><small>Inventory overview</small></div><span className="preview-live-pill"><i /> Illustrative</span></div>
               <div className="preview-content">
                 <div className="preview-heading"><div><small>WORKSPACE OVERVIEW</small><h2>Audit dashboard</h2></div><span className="preview-date">Sample view</span></div>
                 <div className="preview-kpis"><div><span>Parts in master</span><strong>2,480</strong><small>Illustrative data</small></div><div><span>Count entries</span><strong>1,936</strong><small>Illustrative data</small></div><div><span>Review flags</span><strong className="preview-pink">24</strong><small>Illustrative data</small></div></div>
@@ -157,7 +157,7 @@ function HomePage({ onNavigate }) {
       </section>
 
       <Reveal className="public-section public-section-problem"><div className="public-container">
-        <div className="public-section-heading"><span className="public-eyebrow">A familiar challenge</span><h2>Inventory visibility shouldn’t depend on scattered spreadsheets.</h2><p>Many audit teams work across several counting sheets and manual checks. Ledgerix brings the core records together for a more consistent review.</p></div>
+        <div className="public-section-heading"><span className="public-eyebrow">A familiar challenge</span><h2>Inventory visibility shouldn’t depend on scattered spreadsheets.</h2><p>Many audit teams work across several counting sheets and manual checks. Leadgerix brings the core records together for a more consistent review.</p></div>
         <div className="public-card-grid public-problem-grid">{problems.map(([Icon, title, copy], index) => <div key={title} className="public-card public-problem-card" style={{ "--card-delay": `${index * 70}ms` }}><span className="public-icon-box"><Icon size={20} /></span><h3>{title}</h3><p>{copy}</p></div>)}</div>
       </div></Reveal>
 
@@ -167,7 +167,7 @@ function HomePage({ onNavigate }) {
       </div></Reveal>
 
       <Reveal id="features" className="public-section public-section-features"><div className="public-container">
-        <div className="public-section-heading"><span className="public-eyebrow">Our software</span><h2>Audit essentials, connected in one workspace.</h2><p>Ledgerix focuses on dependable stock-count workflows and clear records that teams can review together.</p></div>
+        <div className="public-section-heading"><span className="public-eyebrow">Our software</span><h2>Audit essentials, connected in one workspace.</h2><p>Leadgerix focuses on dependable stock-count workflows and clear records that teams can review together.</p></div>
         <div className="public-card-grid public-feature-grid">{features.map(([Icon, title, copy]) => <div className="public-card public-feature-card" key={title}><span className="public-icon-box"><Icon size={20} /></span><h3>{title}</h3><p>{copy}</p><span className="public-card-arrow"><ArrowUpRight size={17} /></span></div>)}</div>
       </div></Reveal>
 
@@ -183,22 +183,22 @@ function HomePage({ onNavigate }) {
         <div className="public-mini-plans">{SUBSCRIPTION_PLANS.map((plan) => <article className={`public-mini-plan plan-${plan.id}`} key={plan.id}><span>{plan.name}</span>{plan.custom ? <strong>Custom fit</strong> : <><strong>{formatINR(plan.annualPriceINR)}<small> / year</small></strong><small>Up to {plan.listings.toLocaleString("en-IN")} active listings</small></>}</article>)}</div>
       </div></Reveal>
 
-      <Reveal className="public-final-cta"><div className="public-container public-final-cta-inner"><span className="public-eyebrow">A more controlled stock audit</span><h2>See the workflow. Test it with your team. Evaluate the results.</h2><div><ButtonLink to="/contact?type=demo" onNavigate={onNavigate}>Request a demo <ArrowRight size={16} /></ButtonLink><ButtonLink to="/contact" onNavigate={onNavigate} variant="light">Contact us</ButtonLink><ButtonLink to="/login" onNavigate={onNavigate} variant="ghost-light">Login to Ledgerix</ButtonLink></div></div></Reveal>
+      <Reveal className="public-final-cta"><div className="public-container public-final-cta-inner"><span className="public-eyebrow">A more controlled stock audit</span><h2>See the workflow. Test it with your team. Evaluate the results.</h2><div><ButtonLink to="/contact?type=demo" onNavigate={onNavigate}>Request a demo <ArrowRight size={16} /></ButtonLink><ButtonLink to="/contact" onNavigate={onNavigate} variant="light">Contact us</ButtonLink><ButtonLink to="/login" onNavigate={onNavigate} variant="ghost-light">Login to Leadgerix</ButtonLink></div></div></Reveal>
     </main>
   </>;
 }
 
 const requestDefinitions = {
-  contact: { title: "Let’s discuss your spare parts audit workflow.", intro: "Tell us what your team is working on, request a demo, or ask about Ledgerix plans.", formTitle: "Send an enquiry", categories: ["General enquiry", "Request a demo", "Subscription plans", "Product information", "Other"], categoryLabel: "What would you like to discuss?", contactNote: "Your request is stored privately for authorised admins to review in the Enquiries dashboard. No automatic email notification or response time is provided. For time-sensitive enquiries, email Ledgerix directly." },
-  support: { title: "How can we help?", intro: "Describe the Ledgerix issue you’re experiencing. Include the screen or workflow involved, but avoid sharing passwords or sensitive customer data.", formTitle: "Submit a support request", categories: ["Account & login", "Part master", "Counting & audit records", "Locations", "Permissions", "Other"], categoryLabel: "Issue category", contactNote: "Your request is stored privately for authorised admins to review in the Enquiries dashboard. No response time is promised. For urgent access issues, use the contact details below." },
-  complaint: { title: "Share a concern with Ledgerix.", intro: "Use this private form to report a concern about the product or your experience. Only authorised backend operators can access submitted records.", formTitle: "Submit a complaint", categories: ["Product or service", "Privacy", "Billing", "Other"], categoryLabel: "Complaint category", contactNote: "Complaints are private and can be reviewed by authorised admins in the Complaints & feedback dashboard. No automatic email notification or response time is provided. You can also email Ledgerix directly." },
-  feedback: { title: "Help us improve Ledgerix.", intro: "Share a product suggestion, usability note, bug report, or general feedback. A rating is optional.", formTitle: "Share feedback", categories: ["General feedback", "Feature suggestion", "Usability feedback", "Bug report", "Other"], categoryLabel: "Feedback type", contactNote: "Feedback is private and can be reviewed by authorised admins in the Complaints & feedback dashboard. No automatic email notification or response time is provided." },
+  contact: { title: "Let’s discuss your spare parts audit workflow.", intro: "Tell us what your team is working on, request a demo, or ask about Leadgerix plans.", formTitle: "Send an enquiry", categories: ["General enquiry", "Request a demo", "Subscription plans", "Product information", "Other"], categoryLabel: "What would you like to discuss?", contactNote: "Your request is stored privately for authorised admins to review in the Enquiries dashboard. No automatic email notification or response time is provided. For time-sensitive enquiries, email Leadgerix directly." },
+  support: { title: "How can we help?", intro: "Describe the Leadgerix issue you’re experiencing. Include the screen or workflow involved, but avoid sharing passwords or sensitive customer data.", formTitle: "Submit a support request", categories: ["Account & login", "Part master", "Counting & audit records", "Locations", "Permissions", "Other"], categoryLabel: "Issue category", contactNote: "Your request is stored privately for authorised admins to review in the Enquiries dashboard. No response time is promised. For urgent access issues, use the contact details below." },
+  complaint: { title: "Share a concern with Leadgerix.", intro: "Use this private form to report a concern about the product or your experience. Only authorised backend operators can access submitted records.", formTitle: "Submit a complaint", categories: ["Product or service", "Privacy", "Billing", "Other"], categoryLabel: "Complaint category", contactNote: "Complaints are private and can be reviewed by authorised admins in the Complaints & feedback dashboard. No automatic email notification or response time is provided. You can also email Leadgerix directly." },
+  feedback: { title: "Help us improve Leadgerix.", intro: "Share a product suggestion, usability note, bug report, or general feedback. A rating is optional.", formTitle: "Share feedback", categories: ["General feedback", "Feature suggestion", "Usability feedback", "Bug report", "Other"], categoryLabel: "Feedback type", contactNote: "Feedback is private and can be reviewed by authorised admins in the Complaints & feedback dashboard. No automatic email notification or response time is provided." },
 };
 
 function ContactCards() {
   return <div className="public-contact-cards">
     <a className="public-contact-card" href={`mailto:${PUBLIC_INFO.email}`}><span><Mail size={19} /></span><div><small>Email us</small><strong>{PUBLIC_INFO.email}</strong></div><ArrowUpRight size={15} /></a>
-    {PUBLIC_INFO.phones.map((phone) => <a className="public-contact-card" href={phone.href} key={phone.href}><span><Phone size={19} /></span><div><small>Call Ledgerix</small><strong>{phone.display}</strong></div><ArrowUpRight size={15} /></a>)}
+    {PUBLIC_INFO.phones.map((phone) => <a className="public-contact-card" href={phone.href} key={phone.href}><span><Phone size={19} /></span><div><small>Call Leadgerix</small><strong>{phone.display}</strong></div><ArrowUpRight size={15} /></a>)}
     <div className="public-contact-card"><span><MapPin size={19} /></span><div><small>Office</small><strong>{PUBLIC_INFO.address}</strong></div></div>
   </div>;
 }
@@ -207,8 +207,8 @@ function ContactPage({ onNavigate, session, type = "contact" }) {
   const activeType = type;
   const info = requestDefinitions[activeType] ?? requestDefinitions.contact;
   return <main className="public-page public-contact-page">
-    <div className="public-container public-page-hero"><span className="public-eyebrow">Contact Ledgerix</span><h1>{activeType === "contact" ? "Let’s discuss your spare parts audit workflow." : info.title}</h1><p>{info.intro}</p></div>
-    <div className="public-container public-contact-layout"><div className="public-contact-aside"><h2>Start a conversation</h2><p>Discuss the current stock-count process, Ledgerix product capabilities, a demo, or subscription requirements.</p><ContactCards /><div className="public-contact-prompt"><span><MessageSquare size={18} /></span><div><strong>Planning a demo?</strong><p>Share your team size and current audit approach so the conversation can focus on your workflow.</p></div></div></div>
+    <div className="public-container public-page-hero"><span className="public-eyebrow">Contact Leadgerix</span><h1>{activeType === "contact" ? "Let’s discuss your spare parts audit workflow." : info.title}</h1><p>{info.intro}</p></div>
+    <div className="public-container public-contact-layout"><div className="public-contact-aside"><h2>Start a conversation</h2><p>Discuss the current stock-count process, Leadgerix product capabilities, a demo, or subscription requirements.</p><ContactCards /><div className="public-contact-prompt"><span><MessageSquare size={18} /></span><div><strong>Planning a demo?</strong><p>Share your team size and current audit approach so the conversation can focus on your workflow.</p></div></div></div>
       <RequestForm type="contact" definition={requestDefinitions.contact} prefill={session?.name ? { name: session.name } : {}} />
     </div>
     <div className="public-container public-contact-bottom"><span>Looking at plan options?</span><ButtonLink to="/subscriptions" onNavigate={onNavigate} variant="outline">Explore subscription plans <ArrowRight size={16} /></ButtonLink></div>
@@ -255,7 +255,7 @@ function RequestForm({ type, definition, prefill = {} }) {
   return <section className="public-request-panel" aria-labelledby={`form-title-${type}`}>
     <div className="public-form-heading"><span className="public-icon-box"><MessageSquare size={19} /></span><div><h2 id={`form-title-${type}`}>{definition.formTitle}</h2><p>Fields marked with * are required.</p></div></div>
     {definition.contactNote && <p className="public-request-note">{definition.contactNote}</p>}
-    {result ? <div className="public-form-success" role="status"><span><Check size={21} /></span><div><h3>Your request is saved.</h3><p>Keep this reference code for your records. Ledgerix does not promise a response time.</p><strong>{result}</strong></div><button type="button" className="public-reset-form" onClick={() => setResult(null)}>Send another</button></div> : <form className="public-form" onSubmit={handleSubmit} noValidate>
+    {result ? <div className="public-form-success" role="status"><span><Check size={21} /></span><div><h3>Your request is saved.</h3><p>Keep this reference code for your records. Leadgerix does not promise a response time.</p><strong>{result}</strong></div><button type="button" className="public-reset-form" onClick={() => setResult(null)}>Send another</button></div> : <form className="public-form" onSubmit={handleSubmit} noValidate>
       <div className="public-form-grid">
         <label>Full name *<input name="name" autoComplete="name" maxLength="120" required defaultValue={prefill.name ?? ""} placeholder="Your name" /></label>
         <label>Business email *<input type="email" name="email" autoComplete="email" maxLength="254" required placeholder="you@dealership.com" /></label>
@@ -280,7 +280,7 @@ const faqs = [
   { topic: "Counting", title: "What does a counting entry include?", text: "A count entry stores the part number, physical quantity, location, remarks, the person who recorded it, and the price used for indicative valuation." },
   { topic: "Review", title: "What does an unmatched part mean?", text: "An unmatched entry uses a part number that is not currently found in the active part master. It can be searched and reviewed for follow-up." },
   { topic: "Roles", title: "Can every account change records?", text: "No. The existing app uses ADMIN, MANAGER, USER, and VIEWER roles. Administrators manage part masters and users; viewers have read-only access. Other actions depend on the role permissions in the app." },
-  { topic: "Account & login", title: "I can’t sign in. What should I do?", text: "Check your login ID and password, then contact the Ledgerix team if access still fails. The app uses its existing Ledgerix sign-in flow; this website does not create a separate account." },
+  { topic: "Account & login", title: "I can’t sign in. What should I do?", text: "Check your login ID and password, then contact the Leadgerix team if access still fails. The app uses its existing Leadgerix sign-in flow; this website does not create a separate account." },
   { topic: "Locations", title: "How are stock locations recorded?", text: "A location code is captured with a count entry. The current app derives the location list from saved counting records." },
   { topic: "Plans", title: "How are subscription limits and prices calculated?", text: "Plan limits are shown on the Subscription Plans page. The Custom estimator selects the lowest listed tier that meets every requested account and listing limit; amounts are indicative and applicable taxes may be additional." },
 ];
@@ -292,9 +292,9 @@ function HelpPage({ onNavigate }) {
     return faqs.filter((item) => !needle || `${item.topic} ${item.title} ${item.text}`.toLowerCase().includes(needle));
   }, [query]);
   return <main className="public-page public-help-page">
-    <div className="public-container public-page-hero"><span className="public-eyebrow"><LifeBuoy size={14} /> Help centre</span><h1>Clear answers for your audit workflow.</h1><p>Browse practical guidance for the current Ledgerix app. The information below reflects available screens and permissions.</p></div>
+    <div className="public-container public-page-hero"><span className="public-eyebrow"><LifeBuoy size={14} /> Help centre</span><h1>Clear answers for your audit workflow.</h1><p>Browse practical guidance for the current Leadgerix app. The information below reflects available screens and permissions.</p></div>
     <div className="public-container public-help-search"><Search size={19} /><label htmlFor="help-search" className="sr-only">Search help topics</label><input id="help-search" type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search counting, accounts, parts…" /></div>
-    <div className="public-container public-help-layout"><div><span className="public-eyebrow">Frequently asked questions</span><div className="public-faq-list">{filtered.map((item) => <details key={item.title} className="public-faq"><summary><span><small>{item.topic}</small>{item.title}</span><ChevronDown size={18} /></summary><p>{item.text}</p></details>)}{filtered.length === 0 && <div className="public-empty-search"><CircleHelp size={22} /><strong>No matching help topics</strong><p>Try another phrase, or send the Ledgerix team a support request.</p><ButtonLink to="/support" onNavigate={onNavigate} variant="outline">Contact support</ButtonLink></div>}</div></div>
+    <div className="public-container public-help-layout"><div><span className="public-eyebrow">Frequently asked questions</span><div className="public-faq-list">{filtered.map((item) => <details key={item.title} className="public-faq"><summary><span><small>{item.topic}</small>{item.title}</span><ChevronDown size={18} /></summary><p>{item.text}</p></details>)}{filtered.length === 0 && <div className="public-empty-search"><CircleHelp size={22} /><strong>No matching help topics</strong><p>Try another phrase, or send the Leadgerix team a support request.</p><ButtonLink to="/support" onNavigate={onNavigate} variant="outline">Contact support</ButtonLink></div>}</div></div>
       <aside className="public-help-aside"><span className="public-icon-box"><LifeBuoy size={20} /></span><h2>Need help with your account?</h2><p>Share the affected screen and a short description. Please leave passwords and sensitive customer data out of the request.</p><ButtonLink to="/support" onNavigate={onNavigate}><span>Submit a support request</span><ArrowRight size={16} /></ButtonLink><a href={`mailto:${PUBLIC_INFO.email}`}>Or email {PUBLIC_INFO.email}</a></aside>
     </div>
   </main>;
@@ -383,9 +383,9 @@ function CheckoutDialog({ summary, onClose }) {
 
 function PlansPage({ onNavigate }) {
   const [checkout, setCheckout] = useState(null);
-  return <main className="public-page public-plans-page"><div className="public-container public-page-hero"><span className="public-eyebrow">Ledgerix subscriptions</span><h1>Choose the right plan for your audit team.</h1><p>Compare account and active listing limits, then estimate an annual subscription for your chosen duration.</p></div>
+  return <main className="public-page public-plans-page"><div className="public-container public-page-hero"><span className="public-eyebrow">Leadgerix subscriptions</span><h1>Choose the right plan for your audit team.</h1><p>Compare account and active listing limits, then estimate an annual subscription for your chosen duration.</p></div>
     <div className="public-container public-plan-grid">{PLAN_CONFIG.tiers.map((plan) => <PlanCard key={plan.id} plan={plan} onCheckout={setCheckout} />)}<CustomPlanCard onNavigate={onNavigate} onCheckout={setCheckout} /></div>
-    <div className="public-container public-plan-notes"><div><h2>How to read plan limits</h2><p>Limits are maximum account quantities and active part listings for a subscription. Viewer accounts have explicit limits; Silver includes zero viewers. Multi-year totals are calculated at the annual price with no discount applied.</p><small>Displayed prices are in Indian rupees. Applicable taxes may be additional. Final terms should be confirmed with Ledgerix.</small></div><aside><span className="public-icon-box"><MessageSquare size={19} /></span><h3>Need a larger setup?</h3><p>Requirements above Platinum are handled through a sales conversation.</p><ButtonLink to="/contact" onNavigate={onNavigate} variant="outline">Contact sales <ArrowRight size={15} /></ButtonLink></aside></div>
+    <div className="public-container public-plan-notes"><div><h2>How to read plan limits</h2><p>Limits are maximum account quantities and active part listings for a subscription. Viewer accounts have explicit limits; Silver includes zero viewers. Multi-year totals are calculated at the annual price with no discount applied.</p><small>Displayed prices are in Indian rupees. Applicable taxes may be additional. Final terms should be confirmed with Leadgerix.</small></div><aside><span className="public-icon-box"><MessageSquare size={19} /></span><h3>Need a larger setup?</h3><p>Requirements above Platinum are handled through a sales conversation.</p><ButtonLink to="/contact" onNavigate={onNavigate} variant="outline">Contact sales <ArrowRight size={15} /></ButtonLink></aside></div>
     <CheckoutDialog summary={checkout} onClose={() => setCheckout(null)} />
   </main>;
 }

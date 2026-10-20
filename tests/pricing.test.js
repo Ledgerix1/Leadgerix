@@ -2,6 +2,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PLAN_CONFIG } from "../src/config/plans.js";
 import { calculateTotal, createCheckoutSummary, formatINR, resolveTier, validateCustomQuantities } from "../src/utils/pricing.js";
+import {
+  accountUsageIsWithinPlan,
+  assessProspectiveUsage,
+  assessSubscriptionCapacity,
+  subscriptionUsageSummary,
+} from "../supabase/functions/_shared/subscriptionPlans.js";
 
 test("plan limits and prices match the published configuration", () => {
   assert.deepEqual(PLAN_CONFIG.tiers.map(({ id, managers, users, viewers, listings, annualPriceINR }) => ({ id, managers, users, viewers, listings, annualPriceINR })), [
@@ -72,4 +78,31 @@ test("checkout placeholder summary is accurate and rejects unpriced plans", () =
   const summary = createCheckoutSummary(PLAN_CONFIG.tiers[1], 3);
   assert.deepEqual(summary, { planId: "gold", planName: "Gold", years: 3, annualPriceINR: 49999, totalINR: 149997 });
   assert.throws(() => createCheckoutSummary({ id: "enterprise", name: "Enterprise" }, 1), TypeError);
+});
+
+test("account capacity counts the primary manager and enforces active plan seats", () => {
+  const plan = { planId: "silver", subscriptionStatus: "ACTIVE", usage: { managers: 4, users: 20, viewers: 0 } };
+  assert.deepEqual(assessSubscriptionCapacity({ ...plan, role: "MANAGER" }), {
+    allowed: true, planId: "silver", category: "managers", limit: 5, current: 4, remaining: 0,
+  });
+  const managerLimit = assessSubscriptionCapacity({ ...plan, usage: { ...plan.usage, managers: 5 }, role: "MANAGER" });
+  assert.equal(managerLimit.code, "SUBSCRIPTION_LIMIT_REACHED");
+  assert.deepEqual([managerLimit.category, managerLimit.limit, managerLimit.current, managerLimit.remaining], ["managers", 5, 5, 0]);
+  const viewerLimit = assessSubscriptionCapacity({ ...plan, role: "VIEWER" });
+  assert.equal(viewerLimit.code, "SUBSCRIPTION_LIMIT_REACHED");
+  assert.equal(viewerLimit.limit, 0);
+  assert.equal(assessSubscriptionCapacity({ ...plan, subscriptionStatus: "EXPIRED", role: "USER" }).code, "SUBSCRIPTION_INACTIVE");
+});
+
+test("prospective account changes honor custom limits without deleting over-limit accounts", () => {
+  const entitlements = { managers: 6, users: 22, viewers: 2, listings: 6000 };
+  const usage = { managers: 6, users: 22, viewers: 2 };
+  assert.equal(accountUsageIsWithinPlan("custom", usage, entitlements), true);
+  assert.equal(assessProspectiveUsage({ planId: "custom", customEntitlements: entitlements, subscriptionStatus: "ACTIVE", usage }).allowed, true);
+  const overLimit = { ...usage, users: 23 };
+  assert.equal(accountUsageIsWithinPlan("custom", overLimit, entitlements), false);
+  assert.equal(assessProspectiveUsage({ planId: "custom", customEntitlements: entitlements, subscriptionStatus: "ACTIVE", usage: overLimit }).code, "SUBSCRIPTION_OVER_LIMIT");
+  const downgraded = subscriptionUsageSummary({ planId: "silver", subscriptionStatus: "ACTIVE", usage: { managers: 6, users: 22, viewers: 2 } });
+  assert.equal(downgraded.withinLimits, false);
+  assert.deepEqual(downgraded.overLimitCategories, ["managers", "users", "viewers"]);
 });
