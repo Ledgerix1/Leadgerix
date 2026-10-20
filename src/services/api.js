@@ -3,8 +3,18 @@ import { localDatabaseEnabled, requestLocalApi } from "./localDb";
 
 const apiUrl = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/ledgerix-api`;
 
-export async function requestApi(path, { method = "GET", body } = {}) {
-  if (localDatabaseEnabled) return requestLocalApi(path, { method, body });
+export async function requestApi(path, { method = "GET", body, headers: extraHeaders = {} } = {}) {
+  const isBinary = typeof Blob !== "undefined" && body instanceof Blob;
+  if (localDatabaseEnabled) {
+    if (isBinary && path === "/me/profile-picture" && method === "POST") {
+      const bytes = new Uint8Array(await body.arrayBuffer());
+      let binary = "";
+      for (const byte of bytes) binary += String.fromCharCode(byte);
+      return requestLocalApi(path, { method, body: { contentType: body.type, dataUrl: `data:${body.type};base64,${btoa(binary)}` } });
+    }
+    if (isBinary) throw new Error("This operation requires the connected organisation service.");
+    return requestLocalApi(path, { method, body, headers: extraHeaders });
+  }
   const client = requireSupabase();
   const { data, error: sessionError } = await client.auth.getSession();
   if (sessionError) throw new Error(sessionError.message);
@@ -15,13 +25,17 @@ export async function requestApi(path, { method = "GET", body } = {}) {
     headers: {
       apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
       Authorization: `Bearer ${data.session.access_token}`,
-      ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+      ...(body === undefined ? {} : { "Content-Type": isBinary ? body.type : "application/json" }),
+      ...extraHeaders,
     },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    ...(body === undefined ? {} : { body: isBinary ? body : JSON.stringify(body) }),
   });
   const result = response.status === 204 ? null : await response.json();
   if (!response.ok) {
-    throw new Error(result?.error || `Supabase API request failed (${response.status}).`);
+    const error = new Error(result?.error || `Supabase API request failed (${response.status}).`);
+    error.code = result?.code;
+    error.details = result ? Object.fromEntries(Object.entries(result).filter(([key]) => key !== "error")) : {};
+    throw error;
   }
   return result;
 }

@@ -19,7 +19,7 @@ export default function Backup({
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `ledgerix-backup-${Date.now()}.json`;
+    a.download = `leadgerix-backup-${Date.now()}.json`;
     a.click();
     URL.revokeObjectURL(url);
     notify("Backup downloaded.");
@@ -32,13 +32,13 @@ export default function Backup({
       try {
         const data = JSON.parse(reader.result);
         if (!Array.isArray(data.parts) || !Array.isArray(data.records))
-          throw new Error("Could not read that file — is it a Ledgerix backup?");
+          throw new Error("Could not read that file — is it a Leadgerix backup?");
         if (!canRestore) throw new Error("Only an ADMIN can restore a backup.");
         if (!window.confirm("This replaces the shared live inventory for every user. Continue?")) return;
         await onRestoreBackup(data);
         notify("Backup restored.");
       } catch (error) {
-        notify(error.message || "Could not read that file — is it a Ledgerix backup?", "danger");
+        notify(error.message || "Could not read that file — is it a Leadgerix backup?", "danger");
       }
     };
     reader.readAsText(file);
@@ -48,12 +48,12 @@ export default function Backup({
     <div className="backup-grid">
       <Panel title="Download your data" className="backup-card">
         <span className="backup-icon"><Download size={20} /></span>
-        <p>Export a secure copy of {parts.length.toLocaleString()} parts and {records.length.toLocaleString()} counting entries as a Ledgerix JSON backup.</p>
+        <p>Export a secure copy of {parts.length.toLocaleString()} parts and {records.length.toLocaleString()} counting entries as a Leadgerix JSON backup.</p>
         <button className="lx-btn-primary" onClick={download}><Download size={15} /> Download backup</button>
       </Panel>
       <Panel title="Restore from a backup" className="backup-card">
         <span className="backup-icon"><ShieldCheck size={20} /></span>
-        <p>{canRestore ? "Restore a previous Ledgerix JSON backup. This will replace the shared inventory for every user." : "Restoring is restricted to administrators to protect shared inventory data."}</p>
+        <p>{canRestore ? "Restore a previous Leadgerix JSON backup. This will replace the shared inventory for every user." : "Restoring is restricted to administrators to protect shared inventory data."}</p>
         <input
           ref={fileRef}
           type="file"

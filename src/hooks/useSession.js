@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   getCurrentSession,
   getCurrentUser,
@@ -22,9 +22,9 @@ export default function useSession() {
       .finally(() => setLoading(false));
   }, []);
 
-  const login = async (loginId, password) => {
+  const login = async (loginId, password, organisationCode) => {
     setError("");
-    const nextSession = await loginRequest(loginId, password);
+    const nextSession = await loginRequest(loginId, password, organisationCode);
     setSession(nextSession);
     return nextSession;
   };
@@ -37,5 +37,7 @@ export default function useSession() {
     }
   };
 
-  return { session, login, logout, loading, error };
+  const updateSession = useCallback((user) => setSession((current) => current ? { ...current, ...user } : user), []);
+
+  return { session, login, logout, updateSession, loading, error };
 }

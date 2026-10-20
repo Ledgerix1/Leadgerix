@@ -16,6 +16,9 @@ import {
   X,
   MessageSquare,
   Mail,
+  Building2,
+  Activity,
+  CircleUserRound,
 } from "lucide-react";
 import DashboardHome from "../pages/DashboardHome";
 import Counting from "../pages/Counting";
@@ -26,9 +29,11 @@ import SearchParts from "../pages/SearchParts";
 import Backup from "../pages/Backup";
 import UserManagement from "../pages/UserManagement";
 import PublicRequests from "../pages/PublicRequests";
+import OrganisationManagement from "../pages/OrganisationManagement";
 import { PERMISSIONS, hasPermission } from "../data/permissions";
 import useScrollReveal from "../hooks/useScrollReveal";
 import BrandLogo from "../components/BrandLogo";
+import NotificationBell from "../components/NotificationBell";
 
 const pageDetails = {
   DASHBOARD: ["Good to see you", "Your inventory audit, at a glance."],
@@ -38,9 +43,15 @@ const pageDetails = {
   LOCATIONS: ["Locations", "Explore counted inventory, grouped by location."],
   SEARCH: ["Find a part", "Look up part details and its counting history."],
   BACKUP: ["Data & backup", "Keep your shared inventory safe and portable."],
-  USERS: ["Team access", "Manage the people who work in Ledgerix."],
+  USERS: ["Team access", "Manage the people who work in Leadgerix."],
   PUBLIC_FEEDBACK: ["Complaints & feedback", "Review and manage the latest feedback and complaint tickets."],
   PUBLIC_ENQUIRIES: ["Enquiries", "Review and manage contact enquiries and support requests."],
+  ORGANISATIONS: ["Organisations", "Manage tenant accounts and provisioning for Leadgerix."],
+  PLATFORM_ACTIVITY: ["Activity monitoring", "Review authorised activity across Leadgerix organisations."],
+  ORGANISATION_USERS: ["Organisation users", "Manage eligible accounts in your organisation."],
+  ORGANISATION_ACTIVITY: ["Organisation activity", "Review activity recorded in your organisation."],
+  ORGANISATION_PROFILE: ["Organisation profile", "Manage your organisation's display information."],
+  MY_PROFILE: ["My Profile", "View and update your personal account details."],
 };
 
 export default function Dashboard({
@@ -63,10 +74,15 @@ export default function Dashboard({
   notify,
   themeName,
   setThemeName,
+  renderAdminRoute,
+  renderOrganisationRoute,
+  renderMyProfile,
+  onNavigate,
 }) {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const can = (permission) => hasPermission(session.role, permission);
+  const canManageOrganisationUsers = Boolean(session.isPrimaryManager || session.role === "ADMIN");
   const viewPermissions = {
     COUNTING: PERMISSIONS.COUNTING_CREATE,
     LIVESHEET: PERMISSIONS.LIVE_SHEET_VIEW,
@@ -77,8 +93,18 @@ export default function Dashboard({
     USERS: PERMISSIONS.USERS_MANAGE,
     PUBLIC_FEEDBACK: PERMISSIONS.PUBLIC_REQUESTS_MANAGE,
     PUBLIC_ENQUIRIES: PERMISSIONS.PUBLIC_REQUESTS_MANAGE,
+    ORGANISATIONS: PERMISSIONS.ORGANISATIONS_MANAGE,
+    PLATFORM_ACTIVITY: PERMISSIONS.ORGANISATIONS_MANAGE,
   };
-  const unauthorizedView = viewPermissions[view] && !can(viewPermissions[view]);
+  const unauthorizedView = view === "PLATFORM_ACTIVITY"
+    ? session.role !== "PLATFORM_ADMIN"
+    : view === "ORGANISATION_USERS"
+      ? !canManageOrganisationUsers || session.role === "PLATFORM_ADMIN"
+      : view === "ORGANISATION_ACTIVITY"
+        ? !canManageOrganisationUsers || session.role === "PLATFORM_ADMIN"
+      : view === "ORGANISATION_PROFILE"
+        ? !canManageOrganisationUsers || session.role === "PLATFORM_ADMIN"
+        : viewPermissions[view] && !can(viewPermissions[view]);
 
   return (
     <div className={`app-shell ${themeName === "DARK" ? "dark" : ""}`} style={{
@@ -98,11 +124,12 @@ export default function Dashboard({
       "--success-color": t.good,
     }}>
       <Sidebar view={view} setView={(nextView) => { setView(nextView); setMobileOpen(false); }}
-        role={session.role} collapsed={collapsed} mobileOpen={mobileOpen} />
+        role={session.role} canManageOrganisationUsers={canManageOrganisationUsers} collapsed={collapsed} mobileOpen={mobileOpen} />
       {mobileOpen && <button className="sidebar-backdrop" aria-label="Close navigation" onClick={() => setMobileOpen(false)} />}
       <div className="lx-main">
         <TopBar
           session={session}
+          onNavigate={onNavigate}
           themeName={themeName}
           setThemeName={setThemeName}
           onLogout={() => setSession(null)}
@@ -117,7 +144,7 @@ export default function Dashboard({
         <main className="lx-content">
           <div className={`page-heading ${view === "DASHBOARD" ? "dashboard-page-heading" : ""}`}>
             <div>
-              <h1 className="page-title">{pageDetails[view]?.[0] || "Ledgerix workspace"}</h1>
+              <h1 className="page-title">{pageDetails[view]?.[0] || "Leadgerix workspace"}</h1>
               <p>{pageDetails[view]?.[1]}</p>
             </div>
             {view === "DASHBOARD" && <div className="dashboard-heading-tools">
@@ -160,6 +187,12 @@ export default function Dashboard({
           {!unauthorizedView && view === "PUBLIC_ENQUIRIES" && can(PERMISSIONS.PUBLIC_REQUESTS_MANAGE) && (
             <PublicRequests group="enquiries" notify={notify} />
           )}
+          {!unauthorizedView && view === "ORGANISATIONS" && can(PERMISSIONS.ORGANISATIONS_MANAGE) && (
+            <OrganisationManagement notify={notify} />
+          )}
+          {!unauthorizedView && view === "PLATFORM_ACTIVITY" && renderAdminRoute}
+          {!unauthorizedView && ["ORGANISATION_USERS", "ORGANISATION_ACTIVITY", "ORGANISATION_PROFILE"].includes(view) && renderOrganisationRoute}
+          {!unauthorizedView && view === "MY_PROFILE" && renderMyProfile}
         </main>
       </div>
       {toast && <Toast toast={toast} />}
@@ -171,9 +204,10 @@ function Unauthorized() {
   return <div className="lx-empty">You are not authorized to access this section.</div>;
 }
 
-function Sidebar({ view, setView, role, collapsed, mobileOpen }) {
+function Sidebar({ view, setView, role, canManageOrganisationUsers, collapsed, mobileOpen }) {
   const items = [
     { id: "DASHBOARD", label: "Dashboard", icon: LayoutDashboard },
+    { id: "MY_PROFILE", label: "My Profile", icon: CircleUserRound },
     { id: "COUNTING", label: "Start counting", icon: ClipboardList, permission: PERMISSIONS.COUNTING_CREATE },
     { id: "LIVESHEET", label: "Live sheet", icon: ListChecks, permission: PERMISSIONS.LIVE_SHEET_VIEW },
     { id: "PARTMASTER", label: "Part master", icon: PackageSearch, permission: PERMISSIONS.PARTS_MANAGE },
@@ -183,16 +217,25 @@ function Sidebar({ view, setView, role, collapsed, mobileOpen }) {
     { id: "PUBLIC_FEEDBACK", label: "Complaints & feedback", icon: MessageSquare, permission: PERMISSIONS.PUBLIC_REQUESTS_MANAGE },
     { id: "PUBLIC_ENQUIRIES", label: "Enquiries", icon: Mail, permission: PERMISSIONS.PUBLIC_REQUESTS_MANAGE },
     { id: "USERS", label: "User management", icon: Users, permission: PERMISSIONS.USERS_MANAGE },
+    { id: "ORGANISATIONS", label: "Organisations", icon: Building2, permission: PERMISSIONS.ORGANISATIONS_MANAGE },
+    { id: "PLATFORM_ACTIVITY", label: "Activity monitoring", icon: Activity, permission: PERMISSIONS.ORGANISATIONS_MANAGE },
+    { id: "ORGANISATION_USERS", label: "User management", icon: Users },
+    { id: "ORGANISATION_ACTIVITY", label: "Activity log", icon: Activity },
+    { id: "ORGANISATION_PROFILE", label: "Organisation profile", icon: Building2 },
   ];
   return (
     <aside className={`lx-sidebar ${collapsed ? "collapsed" : ""} ${mobileOpen ? "mobile-open" : ""}`}>
-      <button className="lx-brand" onClick={() => setView("DASHBOARD")} aria-label="Ledgerix dashboard">
+      <button className="lx-brand" onClick={() => setView("DASHBOARD")} aria-label="Leadgerix dashboard">
         <span className="lx-brand-mark"><BrandLogo variant="compact" alt="" width={44} height={44} /></span>
-        <span className="lx-brand-name">Ledgerix<small>INVENTORY AUDIT</small></span>
+        <span className="lx-brand-name">Leadgerix<small>INVENTORY AUDIT</small></span>
       </button>
       <div className="nav-section-label">WORKSPACE</div>
       <nav className="lx-nav" aria-label="Main navigation">
-        {items.filter((item) => hasPermission(role, item.permission) || !item.permission).map(({ id, label, icon: Icon }) => (
+        {items.filter((item) => ["ORGANISATION_USERS", "ORGANISATION_ACTIVITY", "ORGANISATION_PROFILE"].includes(item.id)
+          ? canManageOrganisationUsers && role !== "PLATFORM_ADMIN"
+          : hasPermission(role, item.permission) || !item.permission)
+          .filter((item) => role !== "PLATFORM_ADMIN" || ["MY_PROFILE", "ORGANISATIONS", "PLATFORM_ACTIVITY", "PUBLIC_FEEDBACK", "PUBLIC_ENQUIRIES"].includes(item.id))
+          .map(({ id, label, icon: Icon }) => (
           <button key={id} onClick={() => setView(id)} className={`lx-nav-item ${view === id ? "active" : ""}`}
             title={collapsed ? label : undefined} aria-current={view === id ? "page" : undefined}>
             <Icon size={17} strokeWidth={1.8} /><span>{label}</span>
@@ -204,12 +247,18 @@ function Sidebar({ view, setView, role, collapsed, mobileOpen }) {
   );
 }
 
-function TopBar({ session, themeName, setThemeName, onLogout, view, onMenu, collapsed, mobileOpen }) {
+function TopBar({ session, themeName, setThemeName, onLogout, view, onMenu, collapsed, mobileOpen, onNavigate }) {
   const titles = {
     DASHBOARD: "Overview", COUNTING: "New count", LIVESHEET: "Counting activity",
     PARTMASTER: "Catalog", LOCATIONS: "By location", SEARCH: "Part lookup",
     BACKUP: "Backup", USERS: "Team",
     PUBLIC_FEEDBACK: "Complaints & feedback", PUBLIC_ENQUIRIES: "Enquiries",
+    ORGANISATIONS: "Organisation administration",
+    PLATFORM_ACTIVITY: "Activity monitoring",
+    ORGANISATION_USERS: "Organisation users",
+    ORGANISATION_ACTIVITY: "Organisation activity",
+    ORGANISATION_PROFILE: "Organisation profile",
+    MY_PROFILE: "My Profile",
   };
   const initials = (session.name || session.loginId || "U").trim().slice(0, 1).toUpperCase();
   return (
@@ -222,15 +271,20 @@ function TopBar({ session, themeName, setThemeName, onLogout, view, onMenu, coll
         <span className="breadcrumb">Workspace <span>/</span> <strong>{titles[view]}</strong></span>
       </div>
       <div className="topbar-right">
+        <NotificationBell session={session} onNavigate={onNavigate} />
         <button className="lx-icon-btn theme-toggle" title={`Switch to ${themeName === "LIGHT" ? "dark" : "light"} mode`} aria-label={`Switch to ${themeName === "LIGHT" ? "dark" : "light"} mode`} aria-pressed={themeName === "DARK"}
           onClick={() => setThemeName(themeName === "LIGHT" ? "DARK" : "LIGHT")}>
           {themeName === "LIGHT" ? <Moon size={16} /> : <Sun size={16} />}
         </button>
         <span className="topbar-divider" />
-        <div className="user-summary">
-          <span className="user-avatar">{initials}</span>
-          <span className="user-meta"><strong>{session.name || session.loginId}</strong><small>{session.role}</small></span>
-        </div>
+        <button className="user-profile-link" onClick={() => onNavigate("/profile")} aria-label="My Profile" title="My Profile">
+          <span className="user-summary">
+            <span className="user-avatar">{session.profilePictureUrl
+              ? <img src={session.profilePictureUrl} alt="" />
+              : initials}</span>
+            <span className="user-meta"><strong>{session.name || session.loginId}</strong><small>{session.role === "PLATFORM_ADMIN" ? "Platform administrator" : session.isPrimaryManager ? "Primary organisation manager" : session.role}</small></span>
+          </span>
+        </button>
         <button onClick={onLogout} className="lx-icon-btn logout-btn" title="Log out" aria-label="Log out"><LogOut size={16} /></button>
       </div>
     </header>

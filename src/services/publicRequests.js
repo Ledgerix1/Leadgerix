@@ -18,7 +18,7 @@ export async function submitPublicRequest(payload) {
   let token;
   if (supabase) {
     const { data, error } = await supabase.auth.getSession();
-    if (error) throw new Error("Unable to verify your Ledgerix session. Please retry.");
+    if (error) throw new Error("Unable to verify your Leadgerix session. Please retry.");
     token = data.session?.access_token;
   }
   const response = await fetch(endpoint, {
@@ -31,8 +31,8 @@ export async function submitPublicRequest(payload) {
     body: JSON.stringify(payload),
   });
   const result = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(result.error || "We couldn’t submit your request. Please retry or email Ledgerix.");
-  if (!result.referenceCode) throw new Error("Ledgerix did not confirm a reference number. Please retry or email Ledgerix.");
+  if (!response.ok) throw new Error(result.error || "We couldn’t submit your request. Please retry or email Leadgerix.");
+  if (!result.referenceCode) throw new Error("Leadgerix did not confirm a reference number. Please retry or email Leadgerix.");
   return result;
 }
 

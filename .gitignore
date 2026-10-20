@@ -11,3 +11,4 @@ coverage/
 !.env.localdb
 .DS_Store
 *.log
+supabase/.temp/

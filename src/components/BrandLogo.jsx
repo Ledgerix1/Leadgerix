@@ -1,7 +1,7 @@
 import React from "react";
 
 export const BRAND_ASSETS = Object.freeze({
-  full: "/brand/ledgerix-logo-full.png",
+  full: "/brand/leadgerix-logo-full.png",
   compact: "/brand/ledgerix-logo-compact.png",
   mark: "/brand/ledgerix-mark.png",
 });

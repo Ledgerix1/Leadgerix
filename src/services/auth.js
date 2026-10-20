@@ -1,14 +1,13 @@
 import { requireSupabase } from "./supabase";
 import { getCurrentUser } from "./api";
 import { getLocalSession, localDatabaseEnabled, loginLocal, logoutLocal } from "./localDb";
+import { authEmailForLogin } from "../../supabase/functions/_shared/tenantIdentity.js";
 
-const loginEmail = (loginId) => `${loginId.trim().toLowerCase()}@ledgerix.invalid`;
-
-export async function login(loginId, password) {
+export async function login(loginId, password, organisationCode = "ledgerix") {
   if (localDatabaseEnabled) return loginLocal(loginId, password);
   const client = requireSupabase();
   const { error } = await client.auth.signInWithPassword({
-    email: loginEmail(loginId),
+    email: authEmailForLogin(loginId, organisationCode),
     password,
   });
   if (error) throw new Error(error.message);

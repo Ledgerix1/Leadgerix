@@ -15,6 +15,7 @@ export default function LoginModal({
   setThemeName,
 }) {
   const [loginId, setLoginId] = useState("");
+  const [organisationCode, setOrganisationCode] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
@@ -25,7 +26,7 @@ export default function LoginModal({
     setError("");
     setSubmitting(true);
     try {
-      await onLogin(loginId.trim().toLowerCase(), password);
+      await onLogin(loginId.trim().toLowerCase(), password, organisationCode.trim().toLowerCase() || "ledgerix");
     } catch (loginError) {
       setError(loginError.message || "Unable to sign in.");
     } finally {
@@ -68,9 +69,9 @@ export default function LoginModal({
         {themeName === "LIGHT" ? <Moon size={15} aria-hidden="true" /> : <Sun size={15} aria-hidden="true" />}
         <span>{themeName === "LIGHT" ? "Dark mode" : "Light mode"}</span>
       </button>
-      <section className="login-stage" aria-label="Ledgerix inventory audit platform">
+      <section className="login-stage" aria-label="Leadgerix inventory audit platform">
         <div className="login-brand login-brand-full">
-          <BrandLogo variant="full" className="login-full-logo" alt="Ledgerix — Spare Parts Audit Ledger" width={210} height={210} />
+          <BrandLogo variant="full" className="login-full-logo" alt="Leadgerix — Spare Parts Audit Ledger" width={210} height={210} />
         </div>
         <p className="login-kicker">Automotive inventory control</p>
         <h1>Every part,<br /><span>accounted for.</span></h1>
@@ -100,6 +101,21 @@ export default function LoginModal({
           autoFocus
           required
         />
+        {!localMode && <>
+          <label className="lx-label" htmlFor="organisation-code">Organisation username</label>
+          <input
+            id="organisation-code"
+            className="lx-input"
+            value={organisationCode}
+            onChange={(e) => setOrganisationCode(e.target.value)}
+            placeholder="Your organisation username"
+            autoComplete="organization"
+            pattern="[a-z0-9]+(-[a-z0-9]+)*"
+            maxLength={48}
+            required
+          />
+          <small className="login-organisation-hint">For the primary manager, use the same username as the Login ID. Platform administrators use <strong>ledgerix</strong>.</small>
+        </>}
         <label className="lx-label" htmlFor="login-password">Password</label>
         <div className="password-field">
           <input
@@ -128,7 +144,10 @@ export default function LoginModal({
           </div>
         )}
         {localMode && demoCredentials && <div className="local-demo-note">
-          Local database demo · <strong>{demoCredentials.loginId}</strong> / <strong>{demoCredentials.password}</strong>
+          <span>Local database demo credentials</span>
+          {demoCredentials.map((credentials) => <span key={credentials.loginId}>
+            {credentials.label} · <strong>{credentials.loginId}</strong> / <strong>{credentials.password}</strong>
+          </span>)}
         </div>}
         <button
           type="submit"

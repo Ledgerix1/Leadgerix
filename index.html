@@ -8,7 +8,7 @@
       (() => {
         let theme = "LIGHT";
         try {
-          const savedTheme = localStorage.getItem("ledgerix-theme");
+          const savedTheme = localStorage.getItem("ledgerix-theme-override");
           if (savedTheme === "LIGHT" || savedTheme === "DARK") theme = savedTheme;
           else if (window.matchMedia?.("(prefers-color-scheme: dark)")?.matches) theme = "DARK";
         } catch {
@@ -16,15 +16,17 @@
         }
         document.documentElement.dataset.theme = theme;
         document.documentElement.style.colorScheme = theme === "DARK" ? "dark" : "light";
+        const themeColorMeta = document.querySelector('meta[name="theme-color"]');
+        if (themeColorMeta) themeColorMeta.content = theme === "DARK" ? "#191619" : "#eeeeee";
       })();
     </script>
-    <meta name="application-name" content="Ledgerix" />
-    <meta name="description" content="Ledgerix helps automobile dealerships structure spare-parts audits, physical counts, and inventory review." />
-    <meta property="og:image" content="/brand/ledgerix-logo-full.png" />
-    <meta property="og:image:alt" content="Ledgerix logo — Spare Parts Audit Ledger" />
+    <meta name="application-name" content="Leadgerix" />
+    <meta name="description" content="Leadgerix helps automobile dealerships structure spare-parts audits, physical counts, and inventory review." />
+    <meta property="og:image" content="/brand/leadgerix-logo-full.png" />
+    <meta property="og:image:alt" content="Leadgerix logo — Spare Parts Audit Ledger" />
     <link rel="icon" type="image/png" href="/brand/ledgerix-mark.png" />
     <link rel="apple-touch-icon" href="/brand/ledgerix-mark.png" />
-    <title>Ledgerix | Spare Parts Audit Workspace</title>
+    <title>Leadgerix | Spare Parts Audit Workspace</title>
   </head>
   <body>
     <div id="root"></div>

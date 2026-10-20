@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "node --watch src/server.js",
     "start": "node src/server.js",
-    "check": "node --check src/server.js",
+    "check": "node --check src/server.js && node --check scripts/migrate-tenants.js && node --check scripts/localDbConfig.js && node --check scripts/configure-local-db.js && node --check scripts/setup-local-db.js && node --check scripts/reset-local-test-db.js && node --check tests/tenant-isolation.integration.test.js",
+    "migrate:tenants": "node scripts/migrate-tenants.js",
     "hash-password": "node scripts/hash-password.js",
     "create-admin": "node scripts/create-admin.js"
   },

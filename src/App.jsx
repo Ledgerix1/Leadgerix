@@ -6,6 +6,12 @@ import useSession from "./hooks/useSession";
 import useTheme from "./hooks/useTheme";
 import { supabase } from "./services/supabase";
 import { localDatabaseEnabled, localDemoCredentials } from "./services/localDb";
+import OrganisationProfile from "./pages/OrganisationProfile";
+import OrganisationUsers from "./pages/OrganisationUsers";
+import OrganisationActivity from "./pages/OrganisationActivity";
+import PlatformActivity from "./pages/PlatformActivity";
+import PasswordRecovery from "./components/PasswordRecovery.jsx";
+import MyProfile from "./pages/MyProfile.jsx";
 import {
   createPart,
   createRecord,
@@ -18,8 +24,20 @@ import {
   updateRecord,
 } from "./services/inventory";
 
+const protectedViews = {
+  "/admin/organisations": "ORGANISATIONS",
+  "/admin/activity": "PLATFORM_ACTIVITY",
+  "/admin/feedback": "PUBLIC_FEEDBACK",
+  "/admin/enquiries": "PUBLIC_ENQUIRIES",
+  "/organisation/users": "ORGANISATION_USERS",
+  "/organisation/activity": "ORGANISATION_ACTIVITY",
+  "/organisation/profile": "ORGANISATION_PROFILE",
+  "/profile": "MY_PROFILE",
+};
+const viewPaths = Object.fromEntries(Object.entries(protectedViews).map(([path, view]) => [view, path]));
+
 export default function App() {
-  const { session, login, logout, loading: sessionLoading, error: sessionError } = useSession();
+  const { session, login, logout, updateSession, loading: sessionLoading, error: sessionError } = useSession();
   const { themeName, setThemeName, theme: t } = useTheme();
   const [path, setPath] = useState(() => window.location.pathname || "/");
   const [view, setView] = useState("DASHBOARD");
@@ -34,6 +52,11 @@ export default function App() {
     window.addEventListener("popstate", updatePath);
     return () => window.removeEventListener("popstate", updatePath);
   }, []);
+
+  useEffect(() => {
+    const protectedView = protectedViews[path];
+    if (protectedView) setView(protectedView);
+  }, [path]);
 
   useEffect(() => {
     if (!window.location.hash) return;
@@ -57,6 +80,10 @@ export default function App() {
     if (!sessionLoading && session && path === "/login") navigate("/dashboard");
   }, [sessionLoading, session, path, navigate]);
 
+  useEffect(() => {
+    if (session?.role === "PLATFORM_ADMIN" && !protectedViews[path] && view === "DASHBOARD") setView("ORGANISATIONS");
+  }, [session?.role, path, view]);
+
   const refreshInventory = useCallback(async () => {
     setInventoryError("");
     try {
@@ -72,7 +99,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!session || path !== "/dashboard") {
+    if (!session || path !== "/dashboard" || session.role === "PLATFORM_ADMIN") {
       setParts([]);
       setRecords([]);
       setInventoryState("idle");
@@ -92,7 +119,9 @@ export default function App() {
 
   const notify = (msg, kind = "good") => setToast({ msg, kind });
 
-  if (path !== "/dashboard" && path !== "/login") {
+  const isDashboardRoute = path === "/dashboard" || path === "/login" || Object.hasOwn(protectedViews, path);
+  if (path === "/reset-password") return <PasswordRecovery />;
+  if (!isDashboardRoute) {
     return <PublicSite path={path} session={session} onNavigate={navigate} themeName={themeName} setThemeName={setThemeName} />;
   }
 
@@ -112,20 +141,22 @@ export default function App() {
         isConfigured={Boolean(supabase) || localDatabaseEnabled}
         localMode={localDatabaseEnabled}
         demoCredentials={localDemoCredentials}
-        onLogin={async (loginId, password) => {
-          await login(loginId, password);
-          setView("DASHBOARD");
-          navigate("/dashboard");
+        onLogin={async (loginId, password, organisationCode) => {
+          const user = await login(loginId, password, organisationCode);
+          setView(path !== "/login" && protectedViews[path]
+            ? protectedViews[path]
+            : user.role === "PLATFORM_ADMIN" ? "ORGANISATIONS" : "DASHBOARD");
+          navigate(path === "/login" ? "/dashboard" : path);
         }}
       />
-      <a className={`login-back-home${themeName === "DARK" ? " dark" : ""}`} href="/" onClick={(event) => { event.preventDefault(); navigate("/"); }}>← Back to Ledgerix</a>
+      <a className={`login-back-home${themeName === "DARK" ? " dark" : ""}`} href="/" onClick={(event) => { event.preventDefault(); navigate("/"); }}>← Back to Leadgerix</a>
       </>
     );
   }
 
   if (path === "/login") return <LoadingScreen />;
 
-  if (inventoryState !== "ready") {
+  if (path === "/dashboard" && session.role !== "PLATFORM_ADMIN" && inventoryState !== "ready") {
     if (inventoryState === "loading") return <LoadingScreen />;
     return (
       <div style={{ minHeight: 560, display: "grid", placeItems: "center", fontFamily: "'Inter', system-ui, sans-serif" }}>
@@ -143,7 +174,7 @@ export default function App() {
 
   function LoadingScreen() {
     return (
-      <div className="loading-screen" role="status" aria-label="Loading Ledgerix">
+      <div className="loading-screen" role="status" aria-label="Loading Leadgerix">
         <div className="skeleton loading-brand" />
         <div className="skeleton loading-title" />
         <div className="loading-kpis"><span className="skeleton" /><span className="skeleton" /><span className="skeleton" /><span className="skeleton" /></div>
@@ -158,13 +189,19 @@ export default function App() {
     await refreshInventory();
   };
 
+  const selectView = (nextView) => {
+    setView(nextView);
+    const nextPath = viewPaths[nextView] || "/dashboard";
+    if (path !== nextPath) navigate(nextPath);
+  };
+
   return (
     <Dashboard
       theme={t}
       session={session}
       setSession={logout}
       view={view}
-      setView={setView}
+      setView={selectView}
       parts={parts}
       records={records}
       onCreatePart={(part) => mutateInventory(() => createPart(part))}
@@ -177,6 +214,10 @@ export default function App() {
       onRestoreBackup={(backup) => mutateInventory(() => restoreBackup(backup))}
       toast={toast}
       notify={notify}
+      renderAdminRoute={view === "PLATFORM_ACTIVITY" ? <PlatformActivity notify={notify} /> : null}
+      renderOrganisationRoute={view === "ORGANISATION_USERS" ? <OrganisationUsers session={session} notify={notify} /> : view === "ORGANISATION_ACTIVITY" ? <OrganisationActivity notify={notify} /> : view === "ORGANISATION_PROFILE" ? <OrganisationProfile session={session} notify={notify} /> : null}
+      renderMyProfile={view === "MY_PROFILE" ? <MyProfile session={session} onSessionUpdate={updateSession} notify={notify} /> : null}
+      onNavigate={navigate}
       themeName={themeName}
       setThemeName={setThemeName}
     />
