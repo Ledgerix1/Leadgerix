@@ -216,7 +216,7 @@ function Sidebar({ view, setView, role, canManageOrganisationUsers, collapsed, m
     { id: "BACKUP", label: "Backup", icon: DatabaseBackup, permission: PERMISSIONS.BACKUP_EXPORT },
     { id: "PUBLIC_FEEDBACK", label: "Complaints & feedback", icon: MessageSquare, permission: PERMISSIONS.PUBLIC_REQUESTS_MANAGE },
     { id: "PUBLIC_ENQUIRIES", label: "Enquiries", icon: Mail, permission: PERMISSIONS.PUBLIC_REQUESTS_MANAGE },
-    { id: "USERS", label: "User management", icon: Users, permission: PERMISSIONS.USERS_MANAGE },
+    { id: "USERS", label: "Leadgerix management", icon: Users, permission: PERMISSIONS.USERS_MANAGE },
     { id: "ORGANISATIONS", label: "Organisations", icon: Building2, permission: PERMISSIONS.ORGANISATIONS_MANAGE },
     { id: "PLATFORM_ACTIVITY", label: "Activity monitoring", icon: Activity, permission: PERMISSIONS.ORGANISATIONS_MANAGE },
     { id: "ORGANISATION_USERS", label: "User management", icon: Users },
