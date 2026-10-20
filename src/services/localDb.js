@@ -2,6 +2,7 @@ import { nowStamp } from "../data/constants";
 
 const databaseName = "ledgerix-local-v1";
 const storeName = "app-state";
+const localStateVersion = 2;
 const demoLoginId = "admin";
 const demoPassword = "Ledgerix123!";
 const demoLeadgerixAdminLoginId = "leadgerix-admin";
@@ -77,7 +78,7 @@ async function initialState() {
       time: `${String(date.getDate()).padStart(2, "0")}-${String(date.getMonth() + 1).padStart(2, "0")}-${date.getFullYear()} ${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}:${String(date.getSeconds()).padStart(2, "0")}`,
     };
   });
-  return { users, parts, records, sessionUserId: null };
+  return { users, parts, records, sessionUserId: null, localStateVersion };
 }
 
 let databasePromise;
@@ -107,9 +108,22 @@ async function accessState(update) {
       try {
         const state = request.result || structuredClone(seed);
         state.users ||= [];
+        const refreshOwnerCredentials = Number(state.localStateVersion || 0) < localStateVersion;
+        const seededLeadgerixAdmin = seed.users.find((user) => user.isLeadgerixAdmin);
         state.users = state.users.map((user) => {
-          if (user.role === "PLATFORM_ADMIN" || user.loginId === legacyPlatformAdminLoginId || user.loginId === demoLeadgerixAdminLoginId) {
-            return { ...user, loginId: demoLeadgerixAdminLoginId, role: "ADMIN", isLeadgerixAdmin: true };
+          if (user.isLeadgerixAdmin || user.role === "PLATFORM_ADMIN" ||
+            user.loginId?.toLowerCase() === legacyPlatformAdminLoginId ||
+            user.loginId?.toLowerCase() === demoLeadgerixAdminLoginId) {
+            return {
+              ...user,
+              loginId: demoLeadgerixAdminLoginId,
+              role: "ADMIN",
+              isLeadgerixAdmin: true,
+              ...(refreshOwnerCredentials && seededLeadgerixAdmin ? {
+                passwordSalt: seededLeadgerixAdmin.passwordSalt,
+                passwordHash: seededLeadgerixAdmin.passwordHash,
+              } : {}),
+            };
           }
           if (user.role === "ADMIN") return { ...user, role: "MANAGER", isLeadgerixAdmin: false };
           return user;
@@ -118,6 +132,7 @@ async function accessState(update) {
           const localLeadgerixAdmin = seed.users.find((user) => user.isLeadgerixAdmin);
           if (localLeadgerixAdmin) state.users.push(structuredClone(localLeadgerixAdmin));
         }
+        state.localStateVersion = localStateVersion;
         result = update(state);
         store.put(state, "state");
       } catch (error) {
