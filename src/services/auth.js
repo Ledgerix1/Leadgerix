@@ -6,8 +6,12 @@ import { authEmailForLogin } from "../../supabase/functions/_shared/tenantIdenti
 export async function login(loginId, password, organisationCode = "ledgerix") {
   if (localDatabaseEnabled) return loginLocal(loginId, password);
   const client = requireSupabase();
+  const normalizedLoginId = loginId.trim().toLowerCase();
+  const normalizedOrganisationCode = organisationCode.trim().toLowerCase();
+  const ownerEmailLogin = normalizedOrganisationCode === "ledgerix"
+    && /^[^\s@]+@[^\s@]+$/.test(normalizedLoginId);
   const { error } = await client.auth.signInWithPassword({
-    email: authEmailForLogin(loginId, organisationCode),
+    email: ownerEmailLogin ? normalizedLoginId : authEmailForLogin(loginId, organisationCode),
     password,
   });
   if (error) throw new Error(error.message);

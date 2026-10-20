@@ -90,13 +90,13 @@ export default function LoginModal({
             {configurationError || notice}
           </div>
         )}
-        <label className="lx-label" htmlFor="login-id">Login ID</label>
+        <label className="lx-label" htmlFor="login-id">{localMode ? "Login ID" : "Login ID or Leadgerix owner email"}</label>
         <input
           id="login-id"
           className="lx-input"
           value={loginId}
           onChange={(e) => setLoginId(e.target.value)}
-          placeholder="Your login ID"
+          placeholder={localMode ? "Your login ID" : "Your login ID or owner email"}
           autoComplete="username"
           autoFocus
           required
