@@ -77,6 +77,7 @@ export default function Dashboard({
   renderAdminRoute,
   renderOrganisationRoute,
   renderMyProfile,
+  organisationId,
   onNavigate,
 }) {
   const [collapsed, setCollapsed] = useState(false);
@@ -188,7 +189,7 @@ export default function Dashboard({
             <PublicRequests group="enquiries" notify={notify} />
           )}
           {!unauthorizedView && view === "ORGANISATIONS" && can(PERMISSIONS.ORGANISATIONS_MANAGE) && (
-            <OrganisationManagement notify={notify} />
+            <OrganisationManagement notify={notify} organisationId={organisationId} onNavigate={onNavigate} />
           )}
           {!unauthorizedView && view === "PLATFORM_ACTIVITY" && renderAdminRoute}
           {!unauthorizedView && ["ORGANISATION_USERS", "ORGANISATION_ACTIVITY", "ORGANISATION_PROFILE"].includes(view) && renderOrganisationRoute}

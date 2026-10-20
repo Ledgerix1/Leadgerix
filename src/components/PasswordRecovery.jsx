@@ -109,7 +109,7 @@ export default function PasswordRecovery() {
           </form>
         </> : status === "complete" ? <>
           <h1 id="password-recovery-title">Password updated</h1>
-          <p>Your password is set. Sign in with your organisation username and new password.</p>
+          <p>Your password is set. Sign in with your organisation code and new password.</p>
           <a className="lx-btn-primary password-recovery-link" href="/login">Continue to sign in <ArrowRight size={15} /></a>
         </> : <>
           <h1 id="password-recovery-title">Password setup link unavailable</h1>

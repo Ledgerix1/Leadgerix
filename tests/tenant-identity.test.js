@@ -59,6 +59,7 @@ test("tenant access requires an active user and active, provisioned organisation
   };
   assert.equal(isActiveTenantIdentity(identity), true);
   assert.equal(isActiveTenantIdentity({ ...identity, actor: { status: "INACTIVE" } }), false);
+  assert.equal(isActiveTenantIdentity({ ...identity, organisation: { ...identity.organisation, status: "INACTIVE" } }), false);
   assert.equal(isActiveTenantIdentity({ ...identity, organisation: { ...identity.organisation, status: "SUSPENDED" } }), false);
   assert.equal(isActiveTenantIdentity({ ...identity, organisation: { ...identity.organisation, provisioning_status: "FAILED" } }), false);
 });

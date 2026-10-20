@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Building2, CircleAlert, Mail, Plus, RefreshCw, ShieldCheck, Users } from "lucide-react";
+import { ArrowLeft, Building2, CircleAlert, Image, Mail, Plus, Power, RefreshCw, ShieldCheck, Trash2, Upload, Users } from "lucide-react";
 import { Panel } from "../layouts/Dashboard";
 import { SUBSCRIPTION_PLANS } from "../config/plans.js";
 import { resolveTier, validateCustomQuantities } from "../utils/pricing.js";
@@ -7,13 +7,18 @@ import useUsernameAvailability from "../hooks/useUsernameAvailability";
 import {
   createOrganisation,
   createOrganisationUser,
+  changeOrganisationCode,
+  deactivateOrganisation as deactivateOrganisationApi,
+  getOrganisation,
+  getOrganisationAudit,
   getOrganisationUserSummary,
   getOrganisations,
   resendOrganisationWelcomeEmail,
   assignPrimaryManager,
   initiatePasswordReset,
+  removeAdminOrganisationLogo,
+  uploadAdminOrganisationLogo,
   updateOrganisation,
-  updateOrganisationUsername,
   updateOrganisationUser,
 } from "../services/organisations";
 
@@ -28,6 +33,8 @@ const emptyOrganisation = {
 const emptyAccount = { name: "", loginId: "", role: "USER", password: "" };
 const roles = ["MANAGER", "USER", "VIEWER"];
 const displayedRoles = [...roles, "ADMIN"];
+const maxLogoBytes = 2 * 1024 * 1024;
+const supportedLogoTypes = new Set(["image/png", "image/jpeg", "image/webp"]);
 
 function formatDate(value) {
   return value ? new Date(value).toLocaleDateString("en-IN") : "—";
@@ -35,6 +42,12 @@ function formatDate(value) {
 
 function slugify(value) {
   return value.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 48);
+}
+
+function logoFileError(file) {
+  if (!supportedLogoTypes.has(file.type)) return "Choose a PNG, JPEG, or WebP image.";
+  if (!file.size || file.size > maxLogoBytes) return "Logo files must be no larger than 2 MiB.";
+  return "";
 }
 
 function statusLabel(value) {
@@ -124,7 +137,7 @@ function SubscriptionFields({ values, onChange }) {
   </div>;
 }
 
-export default function OrganisationManagement({ notify }) {
+export default function OrganisationManagement({ notify, organisationId = "", onNavigate }) {
   const [organisations, setOrganisations] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
@@ -138,6 +151,17 @@ export default function OrganisationManagement({ notify }) {
   const [form, setForm] = useState(emptyOrganisation);
   const [saving, setSaving] = useState(false);
   const [selected, setSelected] = useState(null);
+  const [detailsLoading, setDetailsLoading] = useState(false);
+  const [detailsReady, setDetailsReady] = useState(false);
+  const [detailsError, setDetailsError] = useState("");
+  const [auditEvents, setAuditEvents] = useState([]);
+  const [deactivationDialogOpen, setDeactivationDialogOpen] = useState(false);
+  const [deactivationReason, setDeactivationReason] = useState("");
+  const [deactivationConfirmation, setDeactivationConfirmation] = useState("");
+  const [deactivationStep, setDeactivationStep] = useState(1);
+  const [deactivating, setDeactivating] = useState(false);
+  const [createErrors, setCreateErrors] = useState({});
+  const [detailsErrors, setDetailsErrors] = useState({});
   const [editingDetails, setEditingDetails] = useState(false);
   const [detailsForm, setDetailsForm] = useState(null);
   const [users, setUsers] = useState([]);
@@ -146,16 +170,23 @@ export default function OrganisationManagement({ notify }) {
   const [showAccountForm, setShowAccountForm] = useState(false);
   const [account, setAccount] = useState(emptyAccount);
   const [createdAccess, setCreatedAccess] = useState(null);
-  const [usernameForm, setUsernameForm] = useState("");
-  const [savingUsername, setSavingUsername] = useState(false);
+  const [codeForm, setCodeForm] = useState("");
+  const [savingCode, setSavingCode] = useState(false);
+  const [codeDialogOpen, setCodeDialogOpen] = useState(false);
+  const [codeConfirmation, setCodeConfirmation] = useState("");
+  const [createLogoFile, setCreateLogoFile] = useState(null);
+  const [createLogoPreview, setCreateLogoPreview] = useState("");
+  const [detailsLogoFile, setDetailsLogoFile] = useState(null);
+  const [detailsLogoPreview, setDetailsLogoPreview] = useState("");
+  const [removeDetailsLogo, setRemoveDetailsLogo] = useState(false);
   const [sendingWelcome, setSendingWelcome] = useState(false);
   const [editingPrimary, setEditingPrimary] = useState(null);
   const [primaryForm, setPrimaryForm] = useState(null);
   const creationUsernameAvailability = useUsernameAvailability(form.slug, { enabled: showCreate });
-  const updateUsernameAvailability = useUsernameAvailability(usernameForm, {
+  const codeAvailability = useUsernameAvailability(codeForm, {
     organisationId: selected?.id || "",
     currentUsername: selected?.slug || "",
-    enabled: Boolean(selected),
+    enabled: codeDialogOpen && Boolean(selected),
   });
 
   const load = async () => {
@@ -167,11 +198,13 @@ export default function OrganisationManagement({ notify }) {
   };
 
   useEffect(() => { load(); }, []);
+  useEffect(() => () => { if (createLogoPreview.startsWith("blob:")) URL.revokeObjectURL(createLogoPreview); }, [createLogoPreview]);
+  useEffect(() => () => { if (detailsLogoPreview.startsWith("blob:")) URL.revokeObjectURL(detailsLogoPreview); }, [detailsLogoPreview]);
   useEffect(() => { setPage(1); }, [search, statusFilter, provisioningFilter, sortBy]);
 
   const visible = useMemo(() => organisations.filter((organisation) => {
     const query = search.toLowerCase().trim();
-    return (!query || `${organisation.name} ${organisation.slug} ${organisation.gstNumber || ""} ${organisation.contactEmail || ""} ${organisation.contactPhone || ""}`.toLowerCase().includes(query)) &&
+    return (!query || `${organisation.name} ${organisation.legalName || ""} ${organisation.slug} ${organisation.gstNumber || ""} ${organisation.contractNumber || ""} ${organisation.contactEmail || ""} ${organisation.contactPhone || ""}`.toLowerCase().includes(query)) &&
       (!statusFilter || organisation.status === statusFilter) &&
       (!provisioningFilter || organisation.provisioningStatus === provisioningFilter);
   }).sort((left, right) => sortBy === "name"
@@ -192,22 +225,55 @@ export default function OrganisationManagement({ notify }) {
     viewers: organisations.reduce((total, item) => total + Number(item.viewerCount || 0), 0),
   }), [organisations]);
 
+  const chooseLogo = (event, setFile, setPreview, onRemove = () => {}) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    const error = logoFileError(file);
+    if (error) {
+      event.target.value = "";
+      notify(error, "danger");
+      return;
+    }
+    setFile(file);
+    setPreview(URL.createObjectURL(file));
+    onRemove();
+  };
+
+  const beginCodeChange = () => {
+    if (!selected) return;
+    setCodeForm(selected.slug || "");
+    setCodeConfirmation("");
+    setCodeDialogOpen(true);
+  };
+
   const submitOrganisation = async (event) => {
     event.preventDefault();
     if (!creationUsernameAvailability.canSubmit || saving) return;
+    setCreateErrors({});
     setSaving(true);
     try {
       const created = await createOrganisation(subscriptionPayload(form));
-      setCreatedAccess(created);
-      notify(created.provisioningStatus !== "ACTIVE"
+      let result = created;
+      if (createLogoFile) {
+        try {
+          result = { ...created, logoUrl: await uploadAdminOrganisationLogo(created.id, createLogoFile) };
+        } catch (error) {
+          result = { ...created, logoUploadError: error.message || "The organisation was created, but its profile picture could not be uploaded." };
+        }
+      }
+      setCreatedAccess(result);
+      notify(result.logoUploadError || (created.provisioningStatus !== "ACTIVE"
         ? "Organisation created; provisioning is still underway."
         : created.welcomeEmailStatus === "SENT" ? "Organisation is ready and the welcome email was accepted for delivery."
-          : "Organisation is ready, but the welcome email was not sent.",
-      created.provisioningStatus === "ACTIVE" && created.welcomeEmailStatus !== "SENT" ? "danger" : "good");
+          : "Organisation is ready, but the welcome email was not sent."),
+      result.logoUploadError || (created.provisioningStatus === "ACTIVE" && created.welcomeEmailStatus !== "SENT") ? "danger" : "good");
       setForm(emptyOrganisation);
+      setCreateLogoFile(null);
+      setCreateLogoPreview("");
       setShowCreate(false);
       await load();
     } catch (error) {
+      setCreateErrors(error.details?.fieldErrors || {});
       notify(error.message || "Organisation provisioning failed.", "danger");
       await load();
     } finally { setSaving(false); }
@@ -215,22 +281,56 @@ export default function OrganisationManagement({ notify }) {
 
   const openUsers = async (organisation) => {
     setSelected(organisation);
+    setDetailsLoading(true);
+    setDetailsReady(false);
+    setDetailsError("");
     setEditingPrimary(null);
     setPrimaryForm(null);
-    setUsernameForm(organisation.slug || "");
+    setCodeForm(organisation.slug || "");
     setDetailsForm(organisationDetailsForm(organisation));
     setEditingDetails(false);
+    setDetailsLogoFile(null);
+    setDetailsLogoPreview("");
+    setRemoveDetailsLogo(false);
+    setCodeDialogOpen(false);
+    setCodeConfirmation("");
     setUsers([]);
     setShowAccountForm(false);
     setUsersLoading(true);
     try {
-      const result = await getOrganisationUserSummary(organisation.id);
-      setUsers(result.users || []);
-      setSubscription(result.subscription || null);
+      const current = await getOrganisation(organisation.id);
+      setSelected(current);
+      setDetailsReady(true);
+      setDetailsForm(organisationDetailsForm(current));
+      setCodeForm(current.slug || "");
+      try { setAuditEvents(await getOrganisationAudit(organisation.id)); }
+      catch (error) { setAuditEvents([]); notify(error.message || "Unable to load organisation audit history.", "danger"); }
+      try {
+        const result = await getOrganisationUserSummary(organisation.id);
+        setUsers(result.users || []);
+        setSubscription(result.subscription || null);
+      } catch (error) {
+        setUsers([]);
+        setSubscription(null);
+        notify(error.message || "Unable to load organisation accounts.", "danger");
+      }
+    } catch (error) {
+      setDetailsError(error.message || "Unable to load organisation details.");
+      setDetailsReady(false);
+    } finally {
+      setDetailsLoading(false);
+      setUsersLoading(false);
     }
-    catch (error) { notify(error.message, "danger"); }
-    finally { setUsersLoading(false); }
   };
+
+  useEffect(() => {
+    if (!organisationId) {
+      if (selected) setSelected(null);
+      return;
+    }
+    const organisation = organisations.find((item) => item.id === organisationId) || { id: organisationId };
+    if (selected?.id !== organisationId && !detailsLoading) openUsers(organisation);
+  }, [organisationId, organisations, selected?.id, detailsLoading]);
 
   const changeStatus = async (organisation) => {
     const next = organisation.status === "ACTIVE" ? "SUSPENDED" : "ACTIVE";
@@ -244,14 +344,28 @@ export default function OrganisationManagement({ notify }) {
     } catch (error) { notify(error.message, "danger"); }
   };
 
-  const deactivateOrganisation = async (organisation) => {
-    if (!window.confirm(`Deactivate ${organisation.name}? Sign-in and normal tenant operations will stop, while its historical records remain archived.`)) return;
+  const openDeactivationDialog = () => {
+    setDeactivationReason("");
+    setDeactivationConfirmation("");
+    setDeactivationStep(1);
+    setDeactivationDialogOpen(true);
+  };
+
+  const confirmDeactivation = async () => {
+    if (!selected || deactivating) return;
+    setDeactivating(true);
     try {
-      await updateOrganisation(organisation.id, { status: "INACTIVE" });
-      notify(`${organisation.name} deactivated.`);
-      if (selected?.id === organisation.id) setSelected((current) => ({ ...current, status: "INACTIVE" }));
+      await deactivateOrganisationApi(selected.id, {
+        reason: deactivationReason.trim(),
+        confirmationName: deactivationConfirmation.trim(),
+      });
+      notify(`${selected.legalName || selected.name} was deactivated. Tenant data and history were preserved.`);
+      setDeactivationDialogOpen(false);
       await load();
-    } catch (error) { notify(error.message, "danger"); }
+      onNavigate?.("/admin/organisations");
+    } catch (error) {
+      notify(error.message || "Unable to deactivate this organisation.", "danger");
+    } finally { setDeactivating(false); }
   };
 
   const submitAccount = async (event) => {
@@ -275,30 +389,71 @@ export default function OrganisationManagement({ notify }) {
     event.preventDefault();
     if (!selected || !detailsForm) return;
     setSaving(true);
+    setDetailsErrors({});
     try {
-      const updated = await updateOrganisation(selected.id, subscriptionPayload(detailsForm));
-      setSelected(updated);
+      const payload = subscriptionPayload(detailsForm);
+      const current = organisationDetailsForm(selected);
+      const changes = Object.fromEntries(Object.entries(payload).filter(([key, value]) =>
+        JSON.stringify(value) !== JSON.stringify(current[key])));
+      const hasLogoChanges = Boolean(detailsLogoFile || removeDetailsLogo);
+      if (!Object.keys(changes).length && !hasLogoChanges) {
+        setEditingDetails(false);
+        notify("No organisation details changed.");
+        return;
+      }
+      let latest = selected;
+      if (Object.keys(changes).length) {
+        const updated = await updateOrganisation(selected.id, changes);
+        latest = await getOrganisation(selected.id).catch(() => ({ ...selected, ...updated }));
+        setSelected((current) => ({ ...current, ...latest }));
+        try { setAuditEvents(await getOrganisationAudit(selected.id)); }
+        catch (error) { notify(error.message || "Organisation was saved, but its audit history could not be refreshed.", "danger"); }
+      }
+      if (hasLogoChanges) {
+        try {
+          const logoUrl = detailsLogoFile
+            ? await uploadAdminOrganisationLogo(selected.id, detailsLogoFile)
+            : await removeAdminOrganisationLogo(selected.id);
+          latest = { ...latest, logoUrl };
+          setSelected((current) => ({ ...current, logoUrl }));
+          setDetailsLogoFile(null);
+          setDetailsLogoPreview("");
+          setRemoveDetailsLogo(false);
+        } catch (error) {
+          setDetailsForm(organisationDetailsForm(latest));
+          notify(`Organisation details were saved, but the profile picture change failed: ${error.message || "Please retry."}`, "danger");
+          return;
+        }
+      }
+      setDetailsForm(organisationDetailsForm(latest));
       setEditingDetails(false);
       notify("Organisation details updated.");
       await load();
-    } catch (error) { notify(error.message, "danger"); }
+    } catch (error) {
+      setDetailsErrors(error.details?.fieldErrors || {});
+      notify(error.message || "Unable to update organisation details.", "danger");
+    }
     finally { setSaving(false); }
   };
 
-  const saveOrganisationUsername = async (event) => {
+  const saveOrganisationCode = async (event) => {
     event.preventDefault();
-    if (!selected || !updateUsernameAvailability.canSubmit || savingUsername) return;
-    setSavingUsername(true);
+    if (!selected || !codeAvailability.canSubmit || savingCode || codeForm === selected.slug || codeConfirmation.trim() !== selected.slug) return;
+    setSavingCode(true);
     try {
-      const updated = await updateOrganisationUsername(selected.id, usernameForm.trim().toLowerCase());
-      setSelected((current) => ({ ...current, ...updated }));
-      setUsernameForm(updated.slug);
+      const updated = await changeOrganisationCode(selected.id, codeForm.trim().toLowerCase());
+      const latest = await getOrganisation(selected.id).catch(() => updated);
+      setSelected((current) => ({ ...current, ...latest }));
+      setCodeForm(latest.slug);
       const result = await getOrganisationUserSummary(selected.id);
       setUsers(result.users || []);
+      setCodeDialogOpen(false);
+      setCodeConfirmation("");
       await load();
-      notify("Organisation and primary manager usernames updated.");
-    } catch (error) { notify(error.message || "Unable to update the organisation username.", "danger"); }
-    finally { setSavingUsername(false); }
+      try { setAuditEvents(await getOrganisationAudit(selected.id)); } catch { /* The code update is already saved. */ }
+      notify("Organisation code changed. Sign-in identity and tenant mapping are preserved.");
+    } catch (error) { notify(error.message || "Unable to update the organisation code.", "danger"); }
+    finally { setSavingCode(false); }
   };
 
   const resendWelcomeEmail = async () => {
@@ -373,10 +528,10 @@ export default function OrganisationManagement({ notify }) {
     if (!selected || user.isPrimaryManager) return;
     if (!window.confirm(`Assign ${user.name} (${user.loginId}) as the primary manager for ${selected.name}? This explicit ownership transfer will be audited.`)) return;
     try {
-      const assignment = await assignPrimaryManager(selected.id, user.id);
-      setSelected((current) => ({ ...current, slug: assignment.username, primaryManagerLoginId: assignment.username,
-        primaryManagerName: user.name, welcomeEmailStatus: "NOT_SENT", welcomeEmailSentAt: null }));
-      setUsernameForm(assignment.username);
+      await assignPrimaryManager(selected.id, user.id);
+      const refreshed = await getOrganisation(selected.id);
+      setSelected(refreshed);
+      setCodeForm(refreshed.slug);
       notify(`${user.name} is now the primary manager.`);
       const summary = await getOrganisationUserSummary(selected.id);
       setUsers(summary.users || []);
@@ -387,7 +542,7 @@ export default function OrganisationManagement({ notify }) {
 
   return (
     <div style={{ display: "grid", gap: 16 }}>
-      <div className="dashboard-kpis">
+      {!organisationId && <div className="dashboard-kpis">
         <Metric icon={<Building2 size={17} />} label="Organisations" value={counts.total} />
         <Metric icon={<ShieldCheck size={17} />} label="Active" value={counts.active} />
         <Metric icon={<CircleAlert size={17} />} label="Suspended" value={counts.suspended} />
@@ -396,75 +551,102 @@ export default function OrganisationManagement({ notify }) {
         <Metric icon={<Users size={17} />} label="Managers" value={counts.managers} />
         <Metric icon={<Users size={17} />} label="Employee users" value={counts.users} />
         <Metric icon={<Users size={17} />} label="Viewers" value={counts.viewers} />
-      </div>
+      </div>}
 
-      {showCreate && <Panel title="Create organisation">
+      {!organisationId && showCreate && <Panel title="Create organisation">
         <form onSubmit={submitOrganisation} className="org-form-grid">
-          <Field label="Organisation name"><input className="lx-input" value={form.name} maxLength={160} required onChange={(event) => setForm((current) => ({ ...current, name: event.target.value, slug: current.slug || slugify(event.target.value) }))} /></Field>
-          <Field label="Organisation username"><input className="lx-input" value={form.slug} minLength={3} maxLength={48} pattern="[a-z0-9]+(-[a-z0-9]+)*" required onChange={(event) => setForm((current) => ({ ...current, slug: event.target.value.trim().toLowerCase() }))} /><AvailabilityStatus availability={creationUsernameAvailability} /><small>This unique username is also the primary manager's login username.</small></Field>
-          <Field label="Contact person"><input className="lx-input" value={form.contactPerson} maxLength={120} onChange={(event) => setForm((current) => ({ ...current, contactPerson: event.target.value }))} /></Field>
-          <Field label="Official organisation email"><input className="lx-input" type="email" value={form.contactEmail} maxLength={254} required onChange={(event) => setForm((current) => ({ ...current, contactEmail: event.target.value }))} /><small>The secure password setup email will be sent here.</small></Field>
-          <Field label="Contact phone"><input className="lx-input" value={form.contactPhone} maxLength={40} onChange={(event) => setForm((current) => ({ ...current, contactPhone: event.target.value }))} /></Field>
+          {createErrors.form && <p className="org-form-error" role="alert">{createErrors.form}</p>}
+          <div className="org-form-divider">Organisation Profile</div>
+          <Field label="Display name"><input className="lx-input" value={form.name} minLength={2} maxLength={160} required onChange={(event) => setForm((current) => ({ ...current, name: event.target.value, slug: current.slug || slugify(event.target.value) }))} /></Field>
+          <Field label="Organisation code"><input className="lx-input" value={form.slug} minLength={3} maxLength={48} pattern="[a-z0-9]+(-[a-z0-9]+)*" required onChange={(event) => setForm((current) => ({ ...current, slug: event.target.value.trim().toLowerCase() }))} /><AvailabilityStatus availability={creationUsernameAvailability} /><small>Stable sign-in code, unique across the organisation registry. Changing the display name will not change this code.</small></Field>
           <Field label="Description"><textarea className="lx-input" rows={3} maxLength={4000} value={form.description} onChange={(event) => setForm((current) => ({ ...current, description: event.target.value }))} /></Field>
-          <div className="org-form-divider">Legal and contract details · optional</div>
-          <Field label="GST number"><input className="lx-input" value={form.gstNumber} maxLength={15} placeholder="15 character GSTIN" onChange={(event) => setForm((current) => ({ ...current, gstNumber: event.target.value.toUpperCase() }))} /></Field>
-          <Field label="Legal / registered name"><input className="lx-input" value={form.legalName} maxLength={200} onChange={(event) => setForm((current) => ({ ...current, legalName: event.target.value }))} /></Field>
+          <div className="org-logo-panel org-form-wide">
+            <div className="org-logo-preview" aria-label="Organisation profile picture preview">{createLogoPreview ? <img src={createLogoPreview} alt="Selected organisation profile picture" /> : <Building2 size={34} />}</div>
+            <div className="org-logo-controls"><p>Optional profile picture. PNG, JPEG, or WebP, up to 2 MiB.</p>
+              <label className="lx-btn-secondary org-logo-file"><Image size={14} />Choose image<input type="file" accept="image/png,image/jpeg,image/webp" disabled={saving} onChange={(event) => chooseLogo(event, setCreateLogoFile, setCreateLogoPreview)} /></label>
+              {createLogoFile && <div className="org-logo-selected">{createLogoFile.name} · {(createLogoFile.size / 1024).toFixed(0)} KiB</div>}
+              {createLogoFile && <button className="lx-chip" type="button" disabled={saving} onClick={() => { setCreateLogoFile(null); setCreateLogoPreview(""); }}>Remove selected image</button>}
+            </div>
+          </div>
+          <div className="org-form-divider">Business Contact</div>
+          <Field label="Contact person"><input className="lx-input" value={form.contactPerson} maxLength={120} onChange={(event) => setForm((current) => ({ ...current, contactPerson: event.target.value }))} /></Field>
+          <Field label="Business contact email"><input className="lx-input" type="email" value={form.contactEmail} maxLength={254} required onChange={(event) => setForm((current) => ({ ...current, contactEmail: event.target.value }))} /><small>The secure password setup email is sent here. It is separate from manager sign-in.</small></Field>
+          <Field label="Business contact phone"><input className="lx-input" type="tel" value={form.contactPhone} maxLength={40} onChange={(event) => setForm((current) => ({ ...current, contactPhone: event.target.value }))} /></Field>
+          <div className="org-form-divider">Legal and Registration Details</div>
+          <Field label="GST number"><input className="lx-input" value={form.gstNumber} maxLength={15} pattern="[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]" title="Enter a valid 15 character GSTIN." aria-invalid={Boolean(createErrors.gstNumber)} placeholder="15 character GSTIN" onChange={(event) => setForm((current) => ({ ...current, gstNumber: event.target.value.toUpperCase() }))} />{createErrors.gstNumber && <small className="org-field-error" role="alert">{createErrors.gstNumber}</small>}</Field>
+          <Field label="Legal name"><input className="lx-input" value={form.legalName} minLength={2} maxLength={200} required aria-invalid={Boolean(createErrors.legalName)} onChange={(event) => setForm((current) => ({ ...current, legalName: event.target.value }))} />{createErrors.legalName && <small className="org-field-error" role="alert">{createErrors.legalName}</small>}</Field>
           <Field label="Registered address"><textarea className="lx-input" rows={3} maxLength={2000} value={form.registeredAddress} onChange={(event) => setForm((current) => ({ ...current, registeredAddress: event.target.value }))} /></Field>
           <Field label="Billing address"><textarea className="lx-input" rows={3} maxLength={2000} value={form.billingAddress} onChange={(event) => setForm((current) => ({ ...current, billingAddress: event.target.value }))} /></Field>
+          <div className="org-form-divider">Contract Details</div>
           <Field label="Contract number"><input className="lx-input" value={form.contractNumber} maxLength={120} onChange={(event) => setForm((current) => ({ ...current, contractNumber: event.target.value }))} /></Field>
           <Field label="Contract status"><select className="lx-input" value={form.contractStatus} onChange={(event) => setForm((current) => ({ ...current, contractStatus: event.target.value }))}>{["UNSPECIFIED", "TRIAL", "ACTIVE", "EXPIRED", "CANCELLED"].map((item) => <option key={item}>{item}</option>)}</select></Field>
-          <Field label="Contract start date"><input className="lx-input" type="date" value={form.contractStartDate} onChange={(event) => setForm((current) => ({ ...current, contractStartDate: event.target.value }))} /></Field>
-          <Field label="Contract end date"><input className="lx-input" type="date" value={form.contractEndDate} onChange={(event) => setForm((current) => ({ ...current, contractEndDate: event.target.value }))} /></Field>
+          <Field label="Contract start date"><input className="lx-input" type="date" value={form.contractStartDate} aria-invalid={Boolean(createErrors.contractStartDate)} onChange={(event) => setForm((current) => ({ ...current, contractStartDate: event.target.value }))} />{createErrors.contractStartDate && <small className="org-field-error" role="alert">{createErrors.contractStartDate}</small>}</Field>
+          <Field label="Contract end date"><input className="lx-input" type="date" min={form.contractStartDate || undefined} value={form.contractEndDate} aria-invalid={Boolean(createErrors.contractEndDate)} onChange={(event) => setForm((current) => ({ ...current, contractEndDate: event.target.value }))} />{createErrors.contractEndDate && <small className="org-field-error" role="alert">{createErrors.contractEndDate}</small>}</Field>
           <Field label="Contract notes"><textarea className="lx-input" rows={3} maxLength={4000} value={form.contractNotes} onChange={(event) => setForm((current) => ({ ...current, contractNotes: event.target.value }))} /></Field>
           <SubscriptionFields values={form} onChange={setForm} />
           <div className="org-form-divider">Automatically provisioned primary manager</div>
           <Field label="Primary manager name"><input className="lx-input" value={form.managerName} maxLength={120} required onChange={(event) => setForm((current) => ({ ...current, managerName: event.target.value }))} /></Field>
-          <p className="org-access-note">Leadgerix creates the manager account with the organisation username above. A high-entropy initial password is generated server-side and never shown or stored by Leadgerix; the manager sets their own password from the expiring setup link sent to the official email.</p>
+          <p className="org-access-note">Leadgerix creates the initial manager account using the organisation code above as its login ID. A high-entropy initial password is generated server-side and never shown or stored by Leadgerix; the manager sets their own password from the expiring setup link sent to the business contact email.</p>
           <div className="org-form-actions"><button className="lx-btn-primary" disabled={saving || !creationUsernameAvailability.canSubmit}>{saving ? "Provisioning…" : "Create organisation"}</button><button className="lx-chip" type="button" disabled={saving} onClick={() => setShowCreate(false)}>Cancel</button></div>
         </form>
       </Panel>}
 
-      {createdAccess && <Panel title="Initial account access" right={<div className="org-heading-actions"><button className="lx-chip" onClick={() => openUsers(createdAccess)}>Open organisation</button><button className="lx-icon-btn" aria-label="Dismiss account confirmation" onClick={() => setCreatedAccess(null)}>×</button></div>}>
+      {!organisationId && createdAccess && <Panel title="Initial account access" right={<div className="org-heading-actions"><button className="lx-chip" onClick={() => onNavigate?.(`/admin/organisations/${createdAccess.id}`)}>Open organisation</button><button className="lx-icon-btn" aria-label="Dismiss account confirmation" onClick={() => setCreatedAccess(null)}>×</button></div>}>
         <div className="org-detail-summary">
           <span><small>Organisation</small><strong>{createdAccess.name}</strong></span>
-          <span><small>Organisation / manager username</small><strong>{createdAccess.slug}</strong></span>
+          <span><small>Organisation code</small><strong>{createdAccess.slug}</strong></span>
           <span><small>Primary manager</small><strong>{createdAccess.primaryManagerName || form.managerName || "Created"}</strong></span>
           <span><small>Official email</small><strong>{createdAccess.contactEmail || "Not provided"}</strong></span>
           <span><small>Provisioning</small><strong>{statusLabel(createdAccess.provisioningStatus)}</strong></span>
           <span><small>Welcome email</small><strong>{statusLabel(createdAccess.welcomeEmailStatus)}</strong></span>
         </div>
         <p className={`org-access-note${createdAccess.welcomeEmailStatus === "SENT" ? " success" : " warning"}`}>{welcomeEmailMessage(createdAccess.welcomeEmailStatus, createdAccess.welcomeEmailDeliveryError)}</p>
+        {createdAccess.logoUploadError && <p className="org-access-note warning" role="alert">{createdAccess.logoUploadError} Open the organisation details to retry the upload.</p>}
       </Panel>}
 
-      {selected && <Panel title={`${selected.name} · Organisation details`} right={<div className="org-heading-actions"><button className="lx-chip" disabled={sendingWelcome || !selected.contactEmail} onClick={resendWelcomeEmail}><Mail size={14} /> {sendingWelcome ? "Sending…" : "Resend Welcome Email"}</button><button className="lx-chip" onClick={() => { setDetailsForm(organisationDetailsForm(selected)); setEditingDetails((value) => !value); }}>Edit details</button><button className="lx-btn-primary" onClick={() => { setShowAccountForm((value) => !value); setEditingDetails(false); }}><Plus size={14} /> Add account</button><button className="lx-chip" onClick={() => { setSelected(null); setSubscription(null); }}>Close</button></div>}>
-        <div className="org-detail-summary"><span><small>Primary manager</small><strong>{selected.primaryManagerName || "Not assigned"}</strong></span><span><small>Organisation / manager username</small><strong>{selected.slug}</strong></span><span><small>Subscription</small><strong>{statusLabel(selected.subscriptionPlanId || "silver")} · {statusLabel(selected.subscriptionStatus || "ACTIVE")}</strong></span><span><small>Contact</small><strong>{selected.contactEmail || selected.contactPhone || "Not provided"}</strong></span><span><small>Welcome email</small><strong>{statusLabel(selected.welcomeEmailStatus)}</strong></span><span><small>Last activity</small><strong>{formatDate(selected.lastActivityAt)}</strong></span></div>
-        {subscription && <SubscriptionUsage subscription={subscription} />}
-        <div className="org-login-access">
-          <div className="org-form-divider">Organisation Login &amp; Access</div>
-          <p className="org-access-note">Changing this username also changes the primary manager's login username and updates the authentication address for every account. Each additional user's login ID and tenant schema stay the same.</p>
-          <form onSubmit={saveOrganisationUsername} className="org-username-form">
-            <Field label="Organisation / primary manager username"><input className="lx-input" value={usernameForm} minLength={3} maxLength={48} pattern="[a-z0-9]+(-[a-z0-9]+)*" required onChange={(event) => setUsernameForm(event.target.value.trim().toLowerCase())} /><AvailabilityStatus availability={updateUsernameAvailability} /><small>Unique, lowercase letters and numbers with single dashes.</small></Field>
-            <button className="lx-btn-primary" disabled={savingUsername || !updateUsernameAvailability.canSubmit || selected.status !== "ACTIVE" || selected.provisioningStatus !== "ACTIVE"}>{savingUsername ? "Updating…" : "Update username"}</button>
-          </form>
+      {organisationId && (selected && detailsReady && !detailsError ? <Panel title={`${selected.name} · Organisation details`} right={<div className="org-heading-actions"><button className="lx-chip" onClick={() => onNavigate?.("/admin/organisations")}><ArrowLeft size={14} /> Organisations</button><button className="lx-chip" disabled={sendingWelcome || !selected.contactEmail || selected.status !== "ACTIVE"} onClick={resendWelcomeEmail}><Mail size={14} /> {sendingWelcome ? "Sending…" : "Resend Welcome Email"}</button><button className="lx-chip" disabled={selected.status === "INACTIVE"} onClick={() => { if (editingDetails) { setEditingDetails(false); setDetailsLogoFile(null); setDetailsLogoPreview(""); setRemoveDetailsLogo(false); } else { setDetailsForm(organisationDetailsForm(selected)); setDetailsErrors({}); setDetailsLogoFile(null); setDetailsLogoPreview(""); setRemoveDetailsLogo(false); setEditingDetails(true); } }}>{editingDetails ? "Cancel edit" : "Edit Organisation"}</button>{selected.status === "ACTIVE" && selected.provisioningStatus === "ACTIVE" && <button className="lx-btn-primary" onClick={() => { setShowAccountForm((value) => !value); setEditingDetails(false); }}><Plus size={14} /> Add account</button>}{["ACTIVE", "SUSPENDED"].includes(selected.status) && selected.provisioningStatus === "ACTIVE" && <button className="lx-chip danger" onClick={openDeactivationDialog}><Power size={14} /> Deactivate Organisation</button>}</div>}>
+        <div className="org-detail-summary"><span><small>Primary manager</small><strong>{selected.primaryManagerName || "Not assigned"}</strong></span><span><small>Organisation code</small><strong>{selected.slug}</strong></span><span><small>Subscription</small><strong>{statusLabel(selected.subscriptionPlanId || "silver")} · {statusLabel(selected.subscriptionStatus || "ACTIVE")}</strong></span><span><small>Business contact</small><strong>{selected.contactEmail || selected.contactPhone || "Not provided"}</strong></span><span><small>Welcome email</small><strong>{statusLabel(selected.welcomeEmailStatus)}</strong></span><span><small>Last activity</small><strong>{formatDate(selected.lastActivityAt)}</strong></span></div>
+        <div className="org-info-grid">
+          <section className="org-info-section"><h3>Organisation Profile</h3><div className="org-detail-logo">{selected.logoUrl ? <img src={selected.logoUrl} alt={`${selected.name} profile picture`} /> : <Building2 size={28} />}</div><InfoItem label="Display name" value={selected.name} /><InfoItem label="Organisation code" value={selected.slug} /><InfoItem label="Description" value={selected.description} /><button className="lx-chip" disabled={selected.status !== "ACTIVE" || selected.provisioningStatus !== "ACTIVE"} onClick={beginCodeChange}>Change Organisation Code</button></section>
+          <section className="org-info-section"><h3>Business Contact</h3><InfoItem label="Contact person" value={selected.contactPerson} /><InfoItem label="Business contact email" value={selected.contactEmail} /><InfoItem label="Business contact phone" value={selected.contactPhone} /></section>
+          <section className="org-info-section"><h3>Legal and Registration</h3><InfoItem label="Legal name" value={selected.legalName} /><InfoItem label="GST number" value={selected.gstNumber} /><InfoItem label="Registered address" value={selected.registeredAddress} /><InfoItem label="Billing address" value={selected.billingAddress} /></section>
+          <section className="org-info-section"><h3>Contract Details</h3><InfoItem label="Contract number" value={selected.contractNumber} /><InfoItem label="Contract status" value={statusLabel(selected.contractStatus)} /><InfoItem label="Contract start" value={formatDate(selected.contractStartDate)} /><InfoItem label="Contract end" value={formatDate(selected.contractEndDate)} /><InfoItem label="Contract notes" value={selected.contractNotes} /></section>
+          <section className="org-info-section"><h3>System Information</h3><InfoItem label="Organisation status" value={statusLabel(selected.status)} /><InfoItem label="Provisioning status" value={statusLabel(selected.provisioningStatus)} /><InfoItem label="Primary manager status" value={statusLabel(users.find((user) => user.isPrimaryManager)?.status || "Not available")} /><InfoItem label="Created" value={formatDate(selected.createdAt)} /><InfoItem label="Deactivated at" value={formatDate(selected.deactivatedAt)} /><InfoItem label="Last updated" value={formatDate(selected.updatedAt)} /></section>
         </div>
+        {selected.status === "INACTIVE" && <p className="org-access-note warning">This organisation is deactivated. Access is disabled and its tenant records remain preserved.</p>}
+        {subscription && <SubscriptionUsage subscription={subscription} />}
         {editingDetails && detailsForm && <form onSubmit={submitDetails} className="org-account-form">
-          <Field label="Organisation name"><input className="lx-input" value={detailsForm.name} maxLength={160} required onChange={(event) => setDetailsForm((current) => ({ ...current, name: event.target.value }))} /></Field>
-          <Field label="Contact person"><input className="lx-input" value={detailsForm.contactPerson} maxLength={120} onChange={(event) => setDetailsForm((current) => ({ ...current, contactPerson: event.target.value }))} /></Field>
-          <Field label="Contact email"><input className="lx-input" type="email" value={detailsForm.contactEmail} maxLength={254} onChange={(event) => setDetailsForm((current) => ({ ...current, contactEmail: event.target.value }))} /></Field>
-          <Field label="Contact phone"><input className="lx-input" value={detailsForm.contactPhone} maxLength={40} onChange={(event) => setDetailsForm((current) => ({ ...current, contactPhone: event.target.value }))} /></Field>
+          {detailsErrors.form && <p className="org-form-error" role="alert">{detailsErrors.form}</p>}
+          <div className="org-form-divider">Organisation Profile</div>
+          <Field label="Display name"><input className="lx-input" value={detailsForm.name} minLength={2} maxLength={160} required onChange={(event) => setDetailsForm((current) => ({ ...current, name: event.target.value }))} /></Field>
           <Field label="Description"><textarea className="lx-input" rows={3} maxLength={4000} value={detailsForm.description} onChange={(event) => setDetailsForm((current) => ({ ...current, description: event.target.value }))} /></Field>
-          <div className="org-form-divider">Legal and GST details · Leadgerix managed</div>
-          <Field label="GST number"><input className="lx-input" value={detailsForm.gstNumber} maxLength={15} onChange={(event) => setDetailsForm((current) => ({ ...current, gstNumber: event.target.value.toUpperCase() }))} /></Field>
-          <Field label="Legal / registered name"><input className="lx-input" value={detailsForm.legalName} maxLength={200} onChange={(event) => setDetailsForm((current) => ({ ...current, legalName: event.target.value }))} /></Field>
+          <div className="org-logo-panel org-form-wide">
+            <div className="org-logo-preview" aria-label="Organisation profile picture preview">{detailsLogoPreview ? <img src={detailsLogoPreview} alt="Selected organisation profile picture" /> : !removeDetailsLogo && selected.logoUrl ? <img src={selected.logoUrl} alt={`${selected.name} profile picture`} /> : <Building2 size={34} />}</div>
+            <div className="org-logo-controls"><p>PNG, JPEG, or WebP. Maximum size is 2 MiB. The image stays private and uses a short-lived display link.</p>
+              <label className="lx-btn-secondary org-logo-file"><Image size={14} />Choose image<input type="file" accept="image/png,image/jpeg,image/webp" disabled={saving} onChange={(event) => chooseLogo(event, setDetailsLogoFile, setDetailsLogoPreview, () => setRemoveDetailsLogo(false))} /></label>
+              {detailsLogoFile && <div className="org-logo-selected">{detailsLogoFile.name} · {(detailsLogoFile.size / 1024).toFixed(0)} KiB</div>}
+              {detailsLogoFile && <button className="lx-chip" type="button" disabled={saving} onClick={() => { setDetailsLogoFile(null); setDetailsLogoPreview(""); }}>Discard selected image</button>}
+              {selected.logoUrl && !detailsLogoFile && !removeDetailsLogo && <button className="lx-chip danger" type="button" disabled={saving} onClick={() => setRemoveDetailsLogo(true)}><Trash2 size={14} />Remove profile picture</button>}
+              {removeDetailsLogo && <button className="lx-chip" type="button" disabled={saving} onClick={() => setRemoveDetailsLogo(false)}>Keep current picture</button>}
+            </div>
+          </div>
+          <div className="org-form-divider">Business Contact</div>
+          <Field label="Contact person"><input className="lx-input" value={detailsForm.contactPerson} maxLength={120} onChange={(event) => setDetailsForm((current) => ({ ...current, contactPerson: event.target.value }))} /></Field>
+          <Field label="Business contact email"><input className="lx-input" type="email" value={detailsForm.contactEmail} maxLength={254} onChange={(event) => setDetailsForm((current) => ({ ...current, contactEmail: event.target.value }))} /><small>Changes here do not change the primary manager's authentication email.</small></Field>
+          <Field label="Business contact phone"><input className="lx-input" type="tel" value={detailsForm.contactPhone} maxLength={40} onChange={(event) => setDetailsForm((current) => ({ ...current, contactPhone: event.target.value }))} /></Field>
+          <div className="org-form-divider">Legal and Registration · Leadgerix managed</div>
+          <Field label="GST number"><input className="lx-input" value={detailsForm.gstNumber} maxLength={15} pattern="[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]" title="Enter a valid 15 character GSTIN." aria-invalid={Boolean(detailsErrors.gstNumber)} onChange={(event) => setDetailsForm((current) => ({ ...current, gstNumber: event.target.value.toUpperCase() }))} />{detailsErrors.gstNumber && <small className="org-field-error" role="alert">{detailsErrors.gstNumber}</small>}</Field>
+          <Field label="Legal name"><input className="lx-input" value={detailsForm.legalName} minLength={2} maxLength={200} required aria-invalid={Boolean(detailsErrors.legalName)} onChange={(event) => setDetailsForm((current) => ({ ...current, legalName: event.target.value }))} />{detailsErrors.legalName && <small className="org-field-error" role="alert">{detailsErrors.legalName}</small>}</Field>
           <Field label="Registered address"><textarea className="lx-input" rows={3} maxLength={2000} value={detailsForm.registeredAddress} onChange={(event) => setDetailsForm((current) => ({ ...current, registeredAddress: event.target.value }))} /></Field>
           <Field label="Billing address"><textarea className="lx-input" rows={3} maxLength={2000} value={detailsForm.billingAddress} onChange={(event) => setDetailsForm((current) => ({ ...current, billingAddress: event.target.value }))} /></Field>
+          <div className="org-form-divider">Contract Details · Leadgerix managed</div>
           <Field label="Contract number"><input className="lx-input" value={detailsForm.contractNumber} maxLength={120} onChange={(event) => setDetailsForm((current) => ({ ...current, contractNumber: event.target.value }))} /></Field>
           <Field label="Contract status"><select className="lx-input" value={detailsForm.contractStatus} onChange={(event) => setDetailsForm((current) => ({ ...current, contractStatus: event.target.value }))}>{["UNSPECIFIED", "TRIAL", "ACTIVE", "EXPIRED", "CANCELLED"].map((item) => <option key={item}>{item}</option>)}</select></Field>
-          <Field label="Contract start date"><input className="lx-input" type="date" value={detailsForm.contractStartDate} onChange={(event) => setDetailsForm((current) => ({ ...current, contractStartDate: event.target.value }))} /></Field>
-          <Field label="Contract end date"><input className="lx-input" type="date" value={detailsForm.contractEndDate} onChange={(event) => setDetailsForm((current) => ({ ...current, contractEndDate: event.target.value }))} /></Field>
+          <Field label="Contract start date"><input className="lx-input" type="date" value={detailsForm.contractStartDate} aria-invalid={Boolean(detailsErrors.contractStartDate)} onChange={(event) => setDetailsForm((current) => ({ ...current, contractStartDate: event.target.value }))} />{detailsErrors.contractStartDate && <small className="org-field-error" role="alert">{detailsErrors.contractStartDate}</small>}</Field>
+          <Field label="Contract end date"><input className="lx-input" type="date" min={detailsForm.contractStartDate || undefined} value={detailsForm.contractEndDate} aria-invalid={Boolean(detailsErrors.contractEndDate)} onChange={(event) => setDetailsForm((current) => ({ ...current, contractEndDate: event.target.value }))} />{detailsErrors.contractEndDate && <small className="org-field-error" role="alert">{detailsErrors.contractEndDate}</small>}</Field>
           <Field label="Contract notes"><textarea className="lx-input" rows={3} maxLength={4000} value={detailsForm.contractNotes} onChange={(event) => setDetailsForm((current) => ({ ...current, contractNotes: event.target.value }))} /></Field>
           <SubscriptionFields values={detailsForm} onChange={setDetailsForm} />
-          <button className="lx-btn-primary" disabled={saving}>{saving ? "Saving…" : "Save details"}</button>
+          <div className="org-form-actions"><button className="lx-btn-primary" disabled={saving}>{saving ? "Saving…" : "Save details"}</button><button className="lx-chip" type="button" disabled={saving} onClick={() => { setEditingDetails(false); setDetailsLogoFile(null); setDetailsLogoPreview(""); setRemoveDetailsLogo(false); }}>Cancel</button></div>
         </form>}
         {showAccountForm && <form onSubmit={submitAccount} className="org-account-form">
           <Field label="Name"><input className="lx-input" value={account.name} maxLength={120} required onChange={(event) => setAccount((current) => ({ ...current, name: event.target.value }))} /></Field>
@@ -473,41 +655,81 @@ export default function OrganisationManagement({ notify }) {
           <Field label="Temporary password"><input className="lx-input" type="password" minLength={12} required value={account.password} onChange={(event) => setAccount((current) => ({ ...current, password: event.target.value }))} /></Field>
           <button className="lx-btn-primary" disabled={saving}>{saving ? "Saving…" : "Create account"}</button>
         </form>}
-        {usersLoading ? <div className="lx-empty">Loading accounts…</div> : users.length ? <div className="lx-table-wrap"><table className="lx-table responsive-cards"><thead><tr><th>Name</th><th>Login ID</th><th>Role</th><th>Status</th><th>Created</th><th>Actions</th></tr></thead><tbody>{users.map((user) => <tr key={user.id}><td data-label="Name"><strong>{user.name}</strong>{user.isPrimaryManager && <span className="primary-manager-badge"><ShieldCheck size={12} />Primary manager</span>}</td><td data-label="Login ID">{user.loginId}</td><td data-label="Role"><select className="lx-input" value={user.role} disabled={user.isPrimaryManager} onChange={(event) => { const role = event.target.value; event.target.value = user.role; changeUserRole(user, role); }} aria-label={`Change role for ${user.loginId}`}>{displayedRoles.map((role) => <option key={role}>{role}</option>)}</select></td><td data-label="Status"><span className={`status-chip ${user.status !== "ACTIVE" ? "muted" : ""}`}>{user.status}</span></td><td data-label="Created">{formatDate(user.createdAt)}</td><td data-label="Actions"><div style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>{user.isPrimaryManager && <button className="lx-chip" onClick={() => editPrimaryProfile(user)}>Edit profile</button>}{!user.isPrimaryManager && <button className="lx-chip" onClick={() => toggleUser(user)}>{user.status === "ACTIVE" ? "Deactivate" : "Activate"}</button>}<button className="lx-chip" onClick={() => resetUserPassword(user)}>Email reset link</button>{!user.isPrimaryManager && user.status === "ACTIVE" && ["MANAGER", "ADMIN"].includes(user.role) && <button className="lx-chip" onClick={() => transferPrimaryManager(user)}>Make primary</button>}</div></td></tr>)}</tbody></table></div> : <div className="lx-empty">No accounts found for this organisation.</div>}
+        {usersLoading ? <div className="lx-empty">Loading accounts…</div> : users.length ? <div className="lx-table-wrap"><table className="lx-table responsive-cards"><thead><tr><th>Name</th><th>Login ID</th><th>Role</th><th>Status</th><th>Created</th><th>Actions</th></tr></thead><tbody>{users.map((user) => <tr key={user.id}><td data-label="Name"><strong>{user.name}</strong>{user.isPrimaryManager && <span className="primary-manager-badge"><ShieldCheck size={12} />Primary manager</span>}</td><td data-label="Login ID">{user.loginId}</td><td data-label="Role"><select className="lx-input" value={user.role} disabled={user.isPrimaryManager || selected.status === "INACTIVE"} onChange={(event) => { const role = event.target.value; event.target.value = user.role; changeUserRole(user, role); }} aria-label={`Change role for ${user.loginId}`}>{displayedRoles.map((role) => <option key={role}>{role}</option>)}</select></td><td data-label="Status"><span className={`status-chip ${user.status !== "ACTIVE" ? "muted" : ""}`}>{user.status}</span></td><td data-label="Created">{formatDate(user.createdAt)}</td><td data-label="Actions">{selected.status === "INACTIVE" ? <span className="muted">Unavailable while the organisation is deactivated.</span> : <div style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>{user.isPrimaryManager && <button className="lx-chip" onClick={() => editPrimaryProfile(user)}>Edit profile</button>}{!user.isPrimaryManager && <button className="lx-chip" onClick={() => toggleUser(user)}>{user.status === "ACTIVE" ? "Deactivate" : "Activate"}</button>}<button className="lx-chip" onClick={() => resetUserPassword(user)}>Email reset link</button>{!user.isPrimaryManager && user.status === "ACTIVE" && ["MANAGER", "ADMIN"].includes(user.role) && <button className="lx-chip" onClick={() => transferPrimaryManager(user)}>Make primary</button>}</div>}</td></tr>)}</tbody></table></div> : <div className="lx-empty">No accounts found for this organisation.</div>}
         {editingPrimary && primaryForm && <form onSubmit={savePrimaryProfile} className="org-account-form org-primary-manager-form">
           <Field label="Primary manager name"><input className="lx-input" value={primaryForm.name} maxLength={120} required onChange={(event) => setPrimaryForm((current) => ({ ...current, name: event.target.value }))} /></Field>
           <button className="lx-btn-primary" disabled={saving}>{saving ? "Saving…" : "Save profile"}</button>
           <button className="lx-chip" type="button" disabled={saving} onClick={() => { setEditingPrimary(null); setPrimaryForm(null); }}>Cancel</button>
         </form>}
-      </Panel>}
+        <Panel title="Audit history">
+          {auditEvents.length ? <div className="org-audit-list">{auditEvents.map((event) => <article key={event.id} className="org-audit-entry">
+            <div><strong>{statusLabel(event.action)}</strong><span>{formatDate(event.createdAt)} · {event.actorName}</span></div>
+            <p>{event.description}</p>
+            {event.metadata?.reason && <blockquote><strong>Admin reason:</strong> {event.metadata.reason}</blockquote>}
+            {event.metadata?.previousCode && event.metadata?.code && <small>Code changed: {event.metadata.previousCode} → {event.metadata.code}</small>}
+            {event.metadata?.fields?.length > 0 && <small>Updated fields: {event.metadata.fields.join(", ")}</small>}
+            {event.metadata?.outcome && <small>Outcome: {statusLabel(event.metadata.outcome)}{event.metadata.errorCode ? ` · ${event.metadata.errorCode}` : ""}</small>}
+          </article>)}</div> : <div className="lx-empty">No platform audit events have been recorded for this organisation.</div>}
+        </Panel>
+      </Panel> : <Panel title="Organisation details"><div className="lx-empty" role={detailsError || loadError ? "alert" : "status"}>{detailsError || loadError || (loading || detailsLoading ? "Loading organisation details…" : "This organisation could not be found.")}{(detailsError || loadError) && <button className="lx-chip" onClick={() => { setDetailsError(""); load(); const found = organisations.find((item) => item.id === organisationId); openUsers(found || { id: organisationId }); }}>Retry</button>}</div></Panel>)}
 
-      <Panel title="Organisation registry" right={<div style={{ display: "flex", gap: 8 }}><button className="lx-btn-primary" onClick={() => setShowCreate((value) => !value)}><Plus size={14} /> Create organisation</button><button className="lx-icon-btn" aria-label="Refresh organisations" onClick={load}><RefreshCw size={14} /></button></div>}>
+      {codeDialogOpen && selected && <div className="org-modal-backdrop">
+        <section className="org-confirm-modal" role="dialog" aria-modal="true" aria-labelledby="org-code-title">
+          <div className="org-confirm-heading"><span className="org-code-icon"><Building2 size={18} /></span><div><h2 id="org-code-title">Change Organisation Code</h2><p>{selected.name}</p></div></div>
+          <p className="org-access-note">The code is the organisation's stable sign-in identifier. This workflow updates the authentication address mapping for organisation accounts while preserving each account login ID, the organisation ID, tenant schema, users, products, contracts, and history.</p>
+          <Field label="Current organisation code"><input className="lx-input" value={selected.slug} readOnly /></Field>
+          <Field label="Proposed new organisation code"><input className="lx-input" value={codeForm} minLength={3} maxLength={48} pattern="[a-z0-9]+(-[a-z0-9]+)*" required autoComplete="off" onChange={(event) => setCodeForm(event.target.value.trim().toLowerCase())} /><AvailabilityStatus availability={codeAvailability} /></Field>
+          <Field label={`Type the current code “${selected.slug}” to confirm`}><input className="lx-input" value={codeConfirmation} autoComplete="off" onChange={(event) => setCodeConfirmation(event.target.value)} /></Field>
+          <div className="org-form-actions"><button className="lx-chip" type="button" disabled={savingCode} onClick={() => { setCodeDialogOpen(false); setCodeConfirmation(""); }}>Cancel</button><button className="lx-btn-primary" disabled={savingCode || codeForm === selected.slug || !codeAvailability.canSubmit || codeConfirmation.trim() !== selected.slug} onClick={saveOrganisationCode}>{savingCode ? "Updating code…" : "Confirm code change"}</button></div>
+        </section>
+      </div>}
+
+      {deactivationDialogOpen && selected && <div className="org-modal-backdrop">
+        <section className="org-confirm-modal" role="dialog" aria-modal="true" aria-labelledby="org-deactivation-title">
+          <div className="org-confirm-heading"><span className="org-danger-icon"><Power size={18} /></span><div><h2 id="org-deactivation-title">Deactivate Organisation</h2><p>{selected.legalName || selected.name}</p></div></div>
+          <p className="org-deactivation-warning">This disables sign-in and normal tenant operations. Organisation data, users, contracts, and historical audit records remain preserved.</p>
+          {deactivationStep === 1 ? <>
+            <Field label="Reason for deactivation"><textarea className="lx-input" rows={4} minLength={10} maxLength={1000} required value={deactivationReason} onChange={(event) => setDeactivationReason(event.target.value)} placeholder="Explain why this organisation is being deactivated…" /><small>Enter 10 to 1,000 characters. The reason is saved to the platform audit history.</small></Field>
+            <div className="org-deletion-policy">Permanent deletion is reserved for a separate guarded retention and tenant teardown workflow. It is not available from this deactivation action.</div>
+            <div className="org-form-actions"><button className="lx-chip" onClick={() => setDeactivationDialogOpen(false)}>Cancel</button><button className="lx-btn-primary danger-action" disabled={deactivationReason.trim().length < 10 || deactivationReason.trim().length > 1000} onClick={() => setDeactivationStep(2)}>Continue</button></div>
+          </> : <>
+            <p>Confirm that you want to deactivate <strong>{selected.legalName || selected.name}</strong>. Sign-in will stop and tenant data will remain preserved.</p>
+            <Field label={`Type “${selected.legalName || selected.name}” to confirm`}><input className="lx-input" autoComplete="off" value={deactivationConfirmation} onChange={(event) => setDeactivationConfirmation(event.target.value)} /></Field>
+            <div className="org-delete-reason-preview"><strong>Reason</strong><p>{deactivationReason.trim()}</p></div>
+            <div className="org-form-actions"><button className="lx-chip" disabled={deactivating} onClick={() => setDeactivationDialogOpen(false)}>Cancel</button><button className="lx-chip" disabled={deactivating} onClick={() => setDeactivationStep(1)}>Back</button><button className="lx-btn-primary danger-action" disabled={deactivating || deactivationConfirmation.trim() !== (selected.legalName || selected.name) || deactivationReason.trim().length < 10} onClick={confirmDeactivation}>{deactivating ? "Deactivating…" : "Confirm deactivation"}</button></div>
+          </>}
+        </section>
+      </div>}
+      {!organisationId && <Panel title="Organisation registry" right={<div style={{ display: "flex", gap: 8 }}><button className="lx-btn-primary" onClick={() => setShowCreate((value) => !value)}><Plus size={14} /> Create organisation</button><button className="lx-icon-btn" aria-label="Refresh organisations" onClick={load}><RefreshCw size={14} /></button></div>}>
         <div className="user-filters">
-          <input className="lx-input" placeholder="Search name, username, GST, or contact…" value={search} onChange={(event) => setSearch(event.target.value)} aria-label="Search organisations" />
+          <input className="lx-input" placeholder="Search organisation, legal name, code, GST, or contract…" value={search} onChange={(event) => setSearch(event.target.value)} aria-label="Search organisations" />
           <select className="lx-input" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} aria-label="Filter by status"><option value="">All statuses</option>{["ACTIVE", "SUSPENDED", "PENDING", "INACTIVE"].map((status) => <option key={status}>{status}</option>)}</select>
           <select className="lx-input" value={provisioningFilter} onChange={(event) => setProvisioningFilter(event.target.value)} aria-label="Filter by provisioning status"><option value="">All provisioning</option>{["ACTIVE", "PENDING", "PROVISIONING", "FAILED"].map((status) => <option key={status}>{status}</option>)}</select>
           <select className="lx-input" value={sortBy} onChange={(event) => setSortBy(event.target.value)} aria-label="Sort organisations"><option value="created">Newest first</option><option value="name">Name A to Z</option></select>
         </div>
-        {loadError ? <div className="lx-empty" role="alert">{loadError}<button className="lx-chip" onClick={load}>Retry</button></div> : loading ? <div className="lx-empty">Loading organisations…</div> : visible.length === 0 ? <div className="users-empty-state"><span className="backup-icon"><Building2 size={20} /></span><h3>{organisations.length ? "No matching organisations" : "No organisations yet"}</h3><p>Create an organisation and provision its first manager account.</p></div> : <div className="lx-table-wrap"><table className="lx-table responsive-cards"><thead><tr><th>Organisation</th><th>Username / GST</th><th>Primary manager</th><th>Contact</th><th>Status</th><th>Subscription</th><th>Accounts</th><th>Created</th><th>Activity</th><th>Actions</th></tr></thead><tbody>{pagedOrganisations.map((organisation) => <tr key={organisation.id}>
+        {loadError ? <div className="lx-empty" role="alert">{loadError}<button className="lx-chip" onClick={load}>Retry</button></div> : loading ? <div className="lx-empty">Loading organisations…</div> : visible.length === 0 ? <div className="users-empty-state"><span className="backup-icon"><Building2 size={20} /></span><h3>{organisations.length ? "No matching organisations" : "No organisations yet"}</h3><p>Create an organisation and provision its first manager account.</p></div> : <div className="lx-table-wrap"><table className="lx-table responsive-cards"><thead><tr><th>Organisation</th><th>Legal name</th><th>Code / GST</th><th>Contract</th><th>Status</th><th>Subscription</th><th>Accounts</th><th>Created</th><th>Actions</th></tr></thead><tbody>{pagedOrganisations.map((organisation) => <tr key={organisation.id}>
           <td data-label="Organisation"><div className="org-table-identity">{organisation.logoUrl ? <img src={organisation.logoUrl} alt="" /> : <span><Building2 size={16} /></span>}<div><strong>{organisation.name}</strong>{organisation.provisioningError && <small className="org-provisioning-error">{organisation.provisioningError}</small>}</div></div></td>
-          <td data-label="Username / GST">{organisation.slug}<small>{organisation.gstNumber || "GST not provided"}</small></td>
-          <td data-label="Primary manager">{organisation.primaryManagerName || <span className="muted">Not assigned</span>}<small>{organisation.primaryManagerLoginId || ""}</small></td>
-          <td data-label="Contact">{organisation.contactEmail || "—"}<small>{organisation.contactPhone || ""}</small><small>Contract: {organisation.contractStatus || "UNSPECIFIED"}</small></td>
+          <td data-label="Legal name">{organisation.legalName || "—"}</td>
+          <td data-label="Code / GST">{organisation.slug}<small>{organisation.gstNumber || "GST not provided"}</small></td>
+          <td data-label="Contract">{organisation.contractNumber || "—"}<small>{statusLabel(organisation.contractStatus || "UNSPECIFIED")}</small></td>
           <td data-label="Status"><span className={`status-chip ${organisation.status !== "ACTIVE" ? "muted" : ""}`}>{statusLabel(organisation.status)}</span><small className={`status-chip ${organisation.provisioningStatus !== "ACTIVE" ? "muted" : ""}`}>{statusLabel(organisation.provisioningStatus)}</small></td>
           <td data-label="Subscription"><span>{statusLabel(organisation.subscriptionPlanId || "silver")}</span><small className={`status-chip ${["ACTIVE", "TRIAL"].includes(organisation.subscriptionStatus || "ACTIVE") ? "" : "muted"}`}>{statusLabel(organisation.subscriptionStatus || "ACTIVE")}</small></td>
           <td data-label="Accounts">{organisation.accountCount ?? 0}<small>{organisation.managerCount ?? 0} managers · {organisation.userCount ?? 0} users · {organisation.viewerCount ?? 0} viewers</small></td>
           <td data-label="Created">{formatDate(organisation.createdAt)}</td>
-          <td data-label="Activity">{formatDate(organisation.lastActivityAt)}</td>
-          <td data-label="Actions"><div className="org-table-actions"><button className="lx-chip" onClick={() => openUsers(organisation)}><Users size={13} /> Details</button>{["ACTIVE", "SUSPENDED", "INACTIVE"].includes(organisation.status) && <button className="lx-chip" onClick={() => changeStatus(organisation)}>{organisation.status === "ACTIVE" ? "Suspend" : "Activate"}</button>}{organisation.status !== "INACTIVE" && <button className="lx-chip danger" onClick={() => deactivateOrganisation(organisation)}>Deactivate</button>}</div></td>
+          <td data-label="Actions"><div className="org-table-actions"><button className="lx-chip" onClick={() => onNavigate?.(`/admin/organisations/${organisation.id}`)}><Users size={13} /> Details</button>{["ACTIVE", "SUSPENDED", "INACTIVE"].includes(organisation.status) && <button className="lx-chip" onClick={() => changeStatus(organisation)}>{organisation.status === "ACTIVE" ? "Suspend" : "Activate"}</button>}</div></td>
         </tr>)}</tbody></table></div>}
         {visible.length > pageSize && <div className="org-pagination"><span>Showing {(page - 1) * pageSize + 1}–{Math.min(page * pageSize, visible.length)} of {visible.length}</span><div><button className="lx-icon-btn" disabled={page <= 1} aria-label="Previous organisations" onClick={() => setPage((value) => value - 1)}>‹</button><button className="lx-icon-btn" disabled={page >= pageCount} aria-label="Next organisations" onClick={() => setPage((value) => value + 1)}>›</button></div></div>}
-      </Panel>
+      </Panel>}
     </div>
   );
 }
 
 function Field({ label, children }) {
   return <label className="lx-label">{label}{children}</label>;
+}
+
+function InfoItem({ label, value }) {
+  return <div className="org-info-item"><small>{label}</small><strong>{value || "—"}</strong></div>;
 }
 
 function AvailabilityStatus({ availability }) {

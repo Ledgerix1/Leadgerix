@@ -8,6 +8,7 @@ import {
   canManageOrganisationAccounts as canManageAccounts,
   canManageOrganisationAccountTarget,
   inspectOrganisationLogo,
+  validateOrganisationDeactivation,
   validateOrganisationProfile,
 } from "../_shared/organisationAdmin.js";
 import { MAX_PROFILE_PICTURE_BYTES, normalizeOrganisationUsername, validateMyProfile } from "../_shared/userProfile.js";
@@ -103,6 +104,7 @@ function publicOrganisation(row: Record<string, unknown>) {
     lastActivityAt: row.last_activity_at ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    deactivatedAt: row.deactivated_at ?? null,
     accountCount: row.account_count,
   };
 }
@@ -193,7 +195,7 @@ function validateOrganisationInput(body: Record<string, unknown>) {
   const contractNotes = typeof body.contractNotes === "string" ? body.contractNotes.trim() : "";
   if (contactPerson.length > 120 || !contactEmail || contactEmail.length > 254 || contactPhone.length > 40) return null;
   if (description.length > 4_000 || (gstNumber && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(gstNumber)) ||
-    legalName.length > 200 || registeredAddress.length > 2_000 || billingAddress.length > 2_000 ||
+    legalName.length < 2 || legalName.length > 200 || registeredAddress.length > 2_000 || billingAddress.length > 2_000 ||
     contractNumber.length > 120 || contractNotes.length > 4_000 ||
     (contractStartDate && !isValidIsoDate(contractStartDate)) ||
     (contractEndDate && !isValidIsoDate(contractEndDate)) ||
@@ -321,7 +323,8 @@ async function sendOrganisationWelcomeEmail(
     const logoUrl = Deno.env.get("LEADGERIX_LOGO_URL")?.trim() || `${appBaseUrl}/brand/leadgerix-logo-full.png`;
     const email = buildWelcomeEmail({
       organisationName: context.organisation.name,
-      username: context.organisation.slug,
+      loginId: context.manager.login_id,
+      organisationCode: context.organisation.slug,
       setupUrl,
       loginUrl: `${appBaseUrl}/login`,
       logoUrl,
@@ -852,7 +855,7 @@ async function handleMyProfile(
         });
         return failure(request, 403, "Your profile is not available for this account.");
       }
-      if (result.protectedLoginId) return failure(request, 403, "The primary manager username must be changed by a platform administrator.", { fieldErrors: { loginId: "Ask a platform administrator to change the organisation and primary manager username together." } });
+      if (result.protectedLoginId) return failure(request, 403, "The primary manager login ID cannot be changed through self-service.", { fieldErrors: { loginId: "The organisation code is managed separately from the primary manager login ID." } });
       if (result.loginConflict || result.authConflict) return failure(request, 409, "That username is already used in this organisation.", { fieldErrors: { loginId: "Choose a different username." } });
       if (result.authUnavailable) return failure(request, 503, "Username changes are temporarily unavailable.");
       const updated = result.row;
@@ -1155,9 +1158,9 @@ async function handlePlatformAdmin(request: Request, authUserId: string, url: UR
     return response(request, { request: publicRequestDetails(data) });
   }
 
-  if (path === "/organisations/username-availability" && method === "GET") {
-    const username = normalizeOrganisationUsername(url.searchParams.get("username"));
-    if (!username) return failure(request, 400, "Enter a valid username.");
+  if (["/organisations/code-availability", "/organisations/username-availability"].includes(path) && method === "GET") {
+    const username = normalizeOrganisationUsername(url.searchParams.get("code") ?? url.searchParams.get("username"));
+    if (!username) return failure(request, 400, "Enter a valid organisation code.");
     const rawOrganisationId = url.searchParams.get("organisationId") ?? "";
     if (rawOrganisationId && !organisationIdPattern.test(rawOrganisationId)) return failure(request, 400, "Invalid organisation ID.");
     try {
@@ -1194,25 +1197,37 @@ async function handlePlatformAdmin(request: Request, authUserId: string, url: UR
         const [primary] = await tx`select user_id from platform.organisation_memberships
           where organisation_id=${rawOrganisationId} and is_primary_manager limit 1`;
         if (!primary) return { noPrimaryManager: true };
-        const [accountConflict] = await tx`select id from users where lower(login_id)=${username} and id<>${primary.user_id} limit 1`;
-        if (accountConflict) return { available: false, unchanged: false };
-        const [manager] = await tx`select login_id from users where id=${primary.user_id} limit 1`;
-        return { available: true, unchanged: claimed.slug === username && manager?.login_id === username };
+        return { available: true, unchanged: claimed.slug === username };
       });
       if (!result) return failure(request, 403, "Platform administrator access is required.");
-      if (result.rateLimited) return failure(request, 429, "Too many username checks. Please wait a minute and try again.", { retryAfterSeconds: 60 });
+      if (result.rateLimited) return failure(request, 429, "Too many organisation code checks. Please wait a minute and try again.", { retryAfterSeconds: 60 });
       if (result.notFound) return failure(request, 404, "Organisation not found.");
-      if (result.invalidState || result.noPrimaryManager) return failure(request, 409, "The organisation is not ready for a username check.");
+      if (result.invalidState || result.noPrimaryManager) return failure(request, 409, "The organisation is not ready for an organisation code check.");
       return response(request, { available: Boolean(result.available), unchanged: Boolean(result.unchanged) });
     } catch {
-      return failure(request, 500, "Unable to check username availability.");
+      return failure(request, 500, "Unable to check organisation code availability.");
     }
   }
 
   if (path === "/organisations" && method === "POST") {
     const body = await readJsonObject(request, 16_000);
+    const legalName = typeof body?.legalName === "string" ? body.legalName.trim() : "";
+    if (body) {
+      const fieldErrors: Record<string, string> = {};
+      if (legalName.length < 2 || legalName.length > 200) fieldErrors.legalName = "Legal name is required and must be 2 to 200 characters.";
+      const gstNumber = typeof body.gstNumber === "string" ? body.gstNumber.trim().toUpperCase() : "";
+      if (gstNumber && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(gstNumber)) fieldErrors.gstNumber = "Enter a valid 15 character GSTIN.";
+      const contractStartDate = typeof body.contractStartDate === "string" ? body.contractStartDate.trim() : "";
+      const contractEndDate = typeof body.contractEndDate === "string" ? body.contractEndDate.trim() : "";
+      if (contractStartDate && !isValidIsoDate(contractStartDate)) fieldErrors.contractStartDate = "Choose a valid contract start date.";
+      if (contractEndDate && !isValidIsoDate(contractEndDate)) fieldErrors.contractEndDate = "Choose a valid contract end date.";
+      if (contractStartDate && contractEndDate && contractEndDate < contractStartDate) fieldErrors.contractEndDate = "End date must not precede the start date.";
+      if (Object.keys(fieldErrors).length) return failure(request, 400, "Check the highlighted organisation fields.", { fieldErrors });
+    }
     const input = body && validateOrganisationInput(body);
-    if (!input) return failure(request, 400, "Provide a valid organisation name, unique organisation username, primary manager name, and official contact email.");
+    if (!input) return failure(request, 400, "Check the organisation, contact, GST, contract, and primary manager fields.", {
+      fieldErrors: { form: "Check required fields, organisation code availability, GST format, contract dates, and contact email." },
+    });
     const managerCapacity = assessSubscriptionCapacity({
       planId: String(input.subscriptionPlanId),
       customEntitlements: input.customEntitlements ?? undefined,
@@ -1358,13 +1373,223 @@ async function handlePlatformAdmin(request: Request, authUserId: string, url: UR
     }
   }
 
-  const usernameMatch = path.match(/^\/organisations\/([0-9a-f-]{36})\/username$/i);
+  const organisationAuditMatch = path.match(/^\/organisations\/([0-9a-f-]{36})\/audit$/i);
+  if (organisationAuditMatch && method === "GET") {
+    const organisationId = organisationAuditMatch[1];
+    if (!organisationIdPattern.test(organisationId)) return failure(request, 400, "Invalid organisation ID.");
+    try {
+      const events = await withPlatformAdmin(authUserId, async (tx) => await tx`
+        select a.id, a.organisation_id, a.action, a.entity_type, a.entity_id,
+          a.description, a.metadata, a.created_at, a.actor_auth_user_id,
+          coalesce(p.name, 'Former platform administrator') as actor_name
+        from platform.audit_logs a
+        left join platform.platform_admins p on p.auth_user_id=a.actor_auth_user_id
+        where a.organisation_id=${organisationId}
+        order by a.created_at desc, a.id desc
+        limit 100
+      `);
+      if (!events) return failure(request, 403, "Platform administrator access is required.");
+      return response(request, { events: events.map((event: Record<string, any>) => {
+        const rawMetadata = event.metadata && typeof event.metadata === "object" ? event.metadata : {};
+        return {
+          id: event.id,
+          organisationId: event.organisation_id,
+          action: event.action,
+          entityType: event.entity_type,
+          entityId: event.entity_id,
+          description: event.description,
+          actorId: event.actor_auth_user_id,
+          actorName: event.actor_name,
+          metadata: {
+            operation: rawMetadata.operation,
+            reason: typeof rawMetadata.reason === "string" ? rawMetadata.reason : undefined,
+            previousCode: typeof rawMetadata.previousCode === "string" ? rawMetadata.previousCode : undefined,
+            code: typeof rawMetadata.code === "string" ? rawMetadata.code : undefined,
+            legalNameSnapshot: rawMetadata.legalNameSnapshot,
+            priorStatus: rawMetadata.priorStatus,
+            resultingStatus: rawMetadata.resultingStatus,
+            outcome: rawMetadata.outcome,
+            errorCode: rawMetadata.errorCode,
+            fields: Array.isArray(rawMetadata.fields) ? rawMetadata.fields.filter((field: unknown) => typeof field === "string").slice(0, 30) : undefined,
+            role: rawMetadata.role,
+            status: rawMetadata.status,
+            subscriptionPlanId: rawMetadata.subscriptionPlanId,
+            subscriptionStatus: rawMetadata.subscriptionStatus,
+          },
+          createdAt: event.created_at,
+        };
+      }) });
+    } catch {
+      return failure(request, 500, "Unable to load organisation audit history.");
+    }
+  }
+
+  const deactivationMatch = path.match(/^\/organisations\/([0-9a-f-]{36})\/deactivation$/i);
+  if (deactivationMatch && method === "POST") {
+    const organisationId = deactivationMatch[1];
+    if (!organisationIdPattern.test(organisationId)) return failure(request, 400, "Invalid organisation ID.");
+    const body = await readJsonObject(request, 4_000);
+    const validation = validateOrganisationDeactivation(body);
+    if (!validation.valid) return failure(request, 400, "Check the operation, reason, and final confirmation.", {
+      fieldErrors: validation.fieldErrors,
+    });
+    const { operation, reason, confirmationName } = validation;
+    const recordFailedDeactivation = async (legalNameSnapshot: string | null, priorStatus: string | null, errorCode: string) => {
+      try {
+        await withPlatformAdmin(authUserId, async (tx) => {
+          const [current] = await tx`select id, name, legal_name, status from platform.organisations where id=${organisationId}`;
+          if (!current) return;
+          await recordPlatformAudit(tx, authUserId, organisationId, "ORGANISATION_DEACTIVATION_FAILED",
+            "ORGANISATION", organisationId, "Organisation deactivation did not complete.", {
+              operation,
+              reason,
+              legalNameSnapshot: legalNameSnapshot || String(current.legal_name || current.name).trim(),
+              priorStatus: priorStatus || current.status,
+              outcome: "FAILED",
+              errorCode,
+            });
+        });
+      } catch {
+        console.error("Unable to save the failed organisation deactivation audit event.");
+      }
+    };
+    try {
+      const result = await withPlatformAdmin(authUserId, async (tx) => {
+        const [current] = await tx`select id, name, legal_name, status, provisioning_status
+          from platform.organisations where id=${organisationId} for update`;
+        if (!current) return { missing: true };
+        const legalName = String(current.legal_name || current.name).trim();
+        const finalValidation = validateOrganisationDeactivation({ operation, reason, confirmationName }, legalName);
+        if (!finalValidation.valid) return { confirmationMismatch: true };
+        if (current.status === "INACTIVE") {
+          await recordPlatformAudit(tx, authUserId, organisationId, "ORGANISATION_DEACTIVATION_FAILED",
+            "ORGANISATION", organisationId, "Organisation deactivation did not complete because it was already inactive.", {
+              operation, reason, legalNameSnapshot: legalName, priorStatus: current.status,
+              outcome: "FAILED", errorCode: "ALREADY_INACTIVE",
+            });
+          return { alreadyInactive: true };
+        }
+        if (!["ACTIVE", "SUSPENDED"].includes(String(current.status)) || current.provisioning_status !== "ACTIVE") {
+          await recordPlatformAudit(tx, authUserId, organisationId, "ORGANISATION_DEACTIVATION_FAILED",
+            "ORGANISATION", organisationId, "Organisation deactivation did not complete because its state is not eligible.", {
+              operation, reason, legalNameSnapshot: legalName, priorStatus: current.status,
+              outcome: "FAILED", errorCode: "INVALID_STATE",
+            });
+          return { invalidState: true };
+        }
+        const [updated] = await tx`update platform.organisations set status='INACTIVE',
+          deactivated_at=coalesce(deactivated_at, now()), updated_by=${authUserId}, updated_at=now()
+          where id=${organisationId} returning *`;
+        await recordPlatformAudit(tx, authUserId, organisationId, "ORGANISATION_DEACTIVATED",
+          "ORGANISATION", organisationId, "Deactivated organisation access while preserving tenant data.", {
+            operation: "DEACTIVATE",
+            reason: finalValidation.reason,
+            legalNameSnapshot: legalName,
+            priorStatus: current.status,
+            resultingStatus: "INACTIVE",
+          });
+        return { organisation: updated };
+      });
+      if (!result) return failure(request, 403, "Platform administrator access is required.");
+      if (result.missing) return failure(request, 404, "Organisation not found.");
+      if (result.confirmationMismatch) return failure(request, 400, "The confirmation text does not match the organisation's legal name.", {
+        fieldErrors: { confirmationName: "Enter the exact legal name shown above." },
+      });
+      if (result.alreadyInactive) return failure(request, 409, "This organisation is already inactive.");
+      if (result.invalidState) return failure(request, 409, "This organisation cannot be deactivated in its current state.");
+      return response(request, { organisation: publicOrganisation(result.organisation) });
+    } catch {
+      await recordFailedDeactivation(null, null, "OPERATION_FAILED");
+      return failure(request, 500, "Unable to deactivate the organisation. No success was recorded.");
+    }
+  }
+
+  const adminLogoMatch = path.match(/^\/organisations\/([0-9a-f-]{36})\/logo$/i);
+  if (adminLogoMatch && (method === "POST" || method === "DELETE")) {
+    const organisationId = adminLogoMatch[1];
+    if (!organisationIdPattern.test(organisationId)) return failure(request, 400, "Invalid organisation ID.");
+    if (!supabaseAdmin) return failure(request, 503, "Organisation image storage is not configured.");
+    if (method === "DELETE") {
+      try {
+        const result = await withPlatformAdmin(authUserId, async (tx) => {
+          const [current] = await tx`select id, name, logo_object_path from platform.organisations
+            where id=${organisationId} for update`;
+          if (!current) return { missing: true, oldPath: null, changed: false };
+          if (!current.logo_object_path) return { oldPath: null, changed: false };
+          await tx`update platform.organisations set logo_object_path=null, logo_sha256=null,
+            updated_by=${authUserId}, updated_at=now() where id=${organisationId}`;
+          await recordPlatformAudit(tx, authUserId, organisationId, "ORGANISATION_LOGO_REMOVED",
+            "ORGANISATION", organisationId, "Removed the organisation profile picture.");
+          return { oldPath: current.logo_object_path, changed: true };
+        });
+        if (!result) return failure(request, 403, "Platform administrator access is required.");
+        if (result.missing) return failure(request, 404, "Organisation not found.");
+        if (result.oldPath?.startsWith(`${organisationId}/`)) {
+          await supabaseAdmin.storage.from("organisation-logos").remove([result.oldPath]);
+        }
+        return response(request, { ok: true, logoUrl: null, unchanged: !result.changed });
+      } catch {
+        return failure(request, 500, "Unable to remove the organisation profile picture.");
+      }
+    }
+
+    const declaredLength = Number(request.headers.get("Content-Length") ?? 0);
+    if (declaredLength > 2 * 1024 * 1024) return failure(request, 413, "Image files must be no larger than 2 MiB.");
+    const bytes = await readLimitedBytes(request, 2 * 1024 * 1024);
+    if (!bytes) return failure(request, 413, "Image files must be no larger than 2 MiB.");
+    const image = inspectOrganisationLogo(bytes, request.headers.get("Content-Type"));
+    if (!image.valid) return failure(request, 400, image.error);
+    const adminStillActive = await withPlatformAdmin(authUserId, async () => true);
+    if (!adminStillActive) return failure(request, 403, "Platform administrator access is required.");
+    const digestBytes = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+    const digest = [...digestBytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+    const objectPath = `${organisationId}/${crypto.randomUUID()}.${image.extension}`;
+    const { error: uploadError } = await supabaseAdmin.storage.from("organisation-logos")
+      .upload(objectPath, bytes, { contentType: image.mimeType, upsert: false });
+    if (uploadError) return failure(request, 400, "Unable to store the organisation profile picture.");
+    try {
+      const result = await withPlatformAdmin(authUserId, async (tx) => {
+        const [current] = await tx`select id, logo_object_path, logo_sha256 from platform.organisations
+          where id=${organisationId} for update`;
+        if (!current) return { missing: true, oldPath: null, objectPath: null, unchanged: false };
+        if (current.logo_sha256 === digest && current.logo_object_path) {
+          return { missing: false, oldPath: null, objectPath: current.logo_object_path, unchanged: true };
+        }
+        await tx`update platform.organisations set logo_object_path=${objectPath}, logo_sha256=${digest},
+          updated_by=${authUserId}, updated_at=now() where id=${organisationId}`;
+        await recordPlatformAudit(tx, authUserId, organisationId, "ORGANISATION_LOGO_UPDATED",
+          "ORGANISATION", organisationId, "Updated the organisation profile picture.",
+          { mimeType: image.mimeType, byteLength: bytes.byteLength });
+        return { missing: false, oldPath: current.logo_object_path, objectPath, unchanged: false };
+      });
+      if (!result) {
+        await supabaseAdmin.storage.from("organisation-logos").remove([objectPath]);
+        return failure(request, 403, "Platform administrator access is required.");
+      }
+      if (result.unchanged || result.missing) {
+        await supabaseAdmin.storage.from("organisation-logos").remove([objectPath]);
+        if (result.missing) return failure(request, 404, "Organisation not found.");
+        const { data, error } = await supabaseAdmin.storage.from("organisation-logos").createSignedUrl(result.objectPath, 3600);
+        return response(request, { ok: true, logoUrl: error ? null : data?.signedUrl ?? null, unchanged: true });
+      }
+      if (result.oldPath?.startsWith(`${organisationId}/`)) {
+        await supabaseAdmin.storage.from("organisation-logos").remove([result.oldPath]);
+      }
+      const { data, error } = await supabaseAdmin.storage.from("organisation-logos").createSignedUrl(objectPath, 3600);
+      return response(request, { ok: true, logoUrl: error ? null : data?.signedUrl ?? null, unchanged: false });
+    } catch {
+      await supabaseAdmin.storage.from("organisation-logos").remove([objectPath]);
+      return failure(request, 500, "Unable to save the organisation profile picture.");
+    }
+  }
+
+  const usernameMatch = path.match(/^\/organisations\/([0-9a-f-]{36})\/(?:code|username)$/i);
   if (usernameMatch && method === "PATCH") {
     const organisationId = usernameMatch[1];
     if (!organisationIdPattern.test(organisationId)) return failure(request, 400, "Invalid organisation ID.");
     const body = await readJsonObject(request, 2_000);
-    const username = resolvePrimaryManagerUsername(body?.username)?.organisationUsername;
-    if (!username) return failure(request, 400, "Use 3–48 lowercase letters or numbers separated by single dashes.");
+    const username = resolvePrimaryManagerUsername(body?.code ?? body?.username)?.organisationUsername;
+    if (!username) return failure(request, 400, "Use 3–48 lowercase letters or numbers separated by single dashes for the organisation code.");
     let authSnapshots: AuthIdentitySnapshot[] = [];
     try {
       const result = await withPlatformAdmin(authUserId, async (tx) => {
@@ -1386,30 +1611,25 @@ async function handlePlatformAdmin(request: Request, authUserId: string, url: UR
         if (!manager?.auth_user_id || String(primary.auth_user_id) !== String(manager.auth_user_id)) return { noPrimaryManager: true };
         const [slugConflict] = await tx`select id from platform.organisations where slug=${username} and id<>${organisationId} limit 1`;
         if (slugConflict) return { usernameConflict: true };
-        const [loginConflict] = await tx`select id from users where lower(login_id)=${username} and id<>${manager.id} limit 1`;
-        if (loginConflict) return { usernameConflict: true };
-        if (organisation.slug === username && manager.login_id === username) {
+        if (organisation.slug === username) {
           return { organisation, manager, unchanged: true };
         }
-        authSnapshots = await updateOrganisationAuthIdentities(members, organisation.slug, username, String(manager.id), username);
+        authSnapshots = await updateOrganisationAuthIdentities(members, organisation.slug, username, String(manager.id), String(manager.login_id));
         const [updated] = await tx`update platform.organisations set slug=${username},
           welcome_email_status='NOT_SENT', welcome_email_sent_at=null, updated_at=now()
           where id=${organisationId} returning *`;
-        await tx`update users set login_id=${username} where id=${manager.id}`;
-        await tx`update platform.organisation_memberships set login_id=${username}
-          where organisation_id=${organisationId} and user_id=${manager.id}`;
-        await recordPlatformAudit(tx, authUserId, organisationId, "ORGANISATION_USERNAME_CHANGED", "ORGANISATION", organisationId,
-          "Changed the organisation username and synchronized the primary manager login.",
-          { previousUsername: organisation.slug, username });
+        await recordPlatformAudit(tx, authUserId, organisationId, "ORGANISATION_CODE_CHANGED", "ORGANISATION", organisationId,
+          "Changed the organisation code and synchronized sign-in addresses while preserving account login IDs.",
+          { previousCode: organisation.slug, code: username, tenantSchema: organisation.schema_name });
         updated.primary_manager_name = manager.name;
-        updated.primary_manager_login_id = username;
+        updated.primary_manager_login_id = manager.login_id;
         return { organisation: updated, manager, unchanged: false };
       });
       if (!result) return failure(request, 403, "Platform administrator access is required.");
       if (result.notFound) return failure(request, 404, "Organisation not found.");
-      if (result.invalidState) return failure(request, 409, "Only an active, provisioned organisation can change its username.");
-      if (result.noPrimaryManager) return failure(request, 409, "Assign an active primary manager before changing the organisation username.");
-      if (result.usernameConflict) return failure(request, 409, "That username is already used by an organisation or account.");
+      if (result.invalidState) return failure(request, 409, "Only an active, provisioned organisation can change its code.");
+      if (result.noPrimaryManager) return failure(request, 409, "Assign an active primary manager before changing the organisation code.");
+      if (result.usernameConflict) return failure(request, 409, "That organisation code is already registered.");
       return response(request, {
         organisation: publicOrganisation(result.organisation),
         unchanged: Boolean(result.unchanged),
@@ -1418,7 +1638,7 @@ async function handlePlatformAdmin(request: Request, authUserId: string, url: UR
       await restoreOrganisationAuthIdentities(authSnapshots);
       const pgError = error as { code?: string };
       return failure(request, pgError.code === "23505" ? 409 : 500,
-        pgError.code === "23505" ? "That username is already in use." : "Unable to update the organisation username.");
+        pgError.code === "23505" ? "That organisation code is already registered." : "Unable to update the organisation code.");
     }
   }
 
@@ -1452,7 +1672,6 @@ async function handlePlatformAdmin(request: Request, authUserId: string, url: UR
     const body = await readJsonObject(request, 2_000);
     const userId = typeof body?.userId === "string" ? body.userId : "";
     if (!organisationIdPattern.test(userId)) return failure(request, 400, "Choose an eligible organisation manager.");
-    let authSnapshots: AuthIdentitySnapshot[] = [];
     try {
       const result = await withPlatformAdmin(authUserId, async (tx) => {
         const [org] = await tx`select id, slug, schema_name, status, provisioning_status
@@ -1466,43 +1685,34 @@ async function handlePlatformAdmin(request: Request, authUserId: string, url: UR
           on m.organisation_id=${organisationId} and m.user_id=u.id
           where u.id=${userId} limit 1`;
         if (!target || target.status !== "ACTIVE" || !["ADMIN", "MANAGER"].includes(target.role)) return { invalid: true };
-        const targetUsername = resolvePrimaryManagerUsername(target.login_id)?.organisationUsername;
-        if (!targetUsername) return { invalidUsername: true };
+        if (!isValidLoginId(target.login_id)) return { invalidLoginId: true };
         const [current] = await tx`select user_id from platform.organisation_memberships
           where organisation_id=${organisationId} and is_primary_manager limit 1`;
-        if (current?.user_id === target.id && org.slug === targetUsername) return { manager: target, unchanged: true };
-        const [slugConflict] = await tx`select id from platform.organisations where slug=${targetUsername} and id<>${organisationId} limit 1`;
-        if (slugConflict) return { usernameConflict: true };
-        const members = await tx`select u.id, u.auth_user_id, u.name, u.login_id from users u
-          join platform.organisation_memberships m on m.organisation_id=${organisationId} and m.user_id=u.id
-          order by u.id for update of u`;
-        authSnapshots = await updateOrganisationAuthIdentities(members, org.slug, targetUsername, String(target.id), targetUsername);
-        await tx`update platform.organisations set slug=${targetUsername}, welcome_email_status='NOT_SENT',
+        if (current?.user_id === target.id) return { manager: target, unchanged: true };
+        await tx`update platform.organisations set welcome_email_status='NOT_SENT',
           welcome_email_sent_at=null, updated_at=now() where id=${organisationId}`;
         await tx`update platform.organisation_memberships set is_primary_manager=false
           where organisation_id=${organisationId} and is_primary_manager`;
         await tx`update platform.organisation_memberships set is_primary_manager=true
           where organisation_id=${organisationId} and user_id=${target.id}`;
         await recordPlatformAudit(tx, authUserId, organisationId, "PRIMARY_MANAGER_TRANSFERRED", "USER", target.id,
-          "Platform administrator assigned the primary manager and synchronized the organisation username.",
-          { previousUserId: current?.user_id ?? null, userId: target.id, previousUsername: org.slug, username: targetUsername });
-        return { manager: { ...target, login_id: targetUsername }, unchanged: false };
+          "Platform administrator assigned the primary manager while preserving the organisation code and account login IDs.",
+          { previousUserId: current?.user_id ?? null, userId: target.id, organisationCode: org.slug, loginId: target.login_id });
+        return { manager: target, unchanged: false };
       });
       if (!result) return failure(request, 404, "Organisation not found.");
       if (result.inactive) return failure(request, 409, "Only an active, provisioned organisation can transfer its primary manager.");
       if (result.invalid) return failure(request, 400, "Choose an active MANAGER or ADMIN account in this organisation.");
-      if (result.invalidUsername) return failure(request, 400, "The selected manager's login ID must use the organisation username format before transfer.");
-      if (result.usernameConflict) return failure(request, 409, "The selected manager's login ID is already used by another organisation.");
+      if (result.invalidLoginId) return failure(request, 400, "The selected manager's login ID is invalid.");
       return response(request, {
         user: { id: result.manager.id, name: result.manager.name, role: result.manager.role },
         username: result.manager.login_id,
         unchanged: result.unchanged,
       });
     } catch (error) {
-      await restoreOrganisationAuthIdentities(authSnapshots);
       const pgError = error as { code?: string };
       return failure(request, pgError.code === "23505" ? 409 : 500,
-        pgError.code === "23505" ? "The selected manager's login ID is already in use." : "Unable to assign the primary manager.");
+        pgError.code === "23505" ? "The primary manager was changed concurrently. Refresh and try again." : "Unable to assign the primary manager.");
     }
   }
 
@@ -1521,6 +1731,11 @@ async function handlePlatformAdmin(request: Request, authUserId: string, url: UR
           where o.id=${organisationId}
         `) ?? [];
         if (!row) return failure(request, 404, "Organisation not found.");
+        if (row.logo_object_path && supabaseAdmin) {
+          const { data } = await supabaseAdmin.storage.from("organisation-logos")
+            .createSignedUrl(row.logo_object_path, 3600);
+          row.logo_url = data?.signedUrl ?? null;
+        }
         if (row.primary_manager_user_id) {
           const manager = await withPlatformAdmin(authUserId, async (tx) => {
             const [org] = await tx`select schema_name from platform.organisations where id=${organisationId}`;
@@ -1578,8 +1793,15 @@ async function handlePlatformAdmin(request: Request, authUserId: string, url: UR
             ? body.customEntitlements === undefined ? current.subscription_entitlements : body.customEntitlements
             : null;
           const effectivePlan = resolveEffectivePlan(String(subscriptionPlanId), customEntitlements ?? undefined);
+          const fieldErrors: Record<string, string> = {};
+          if (body.legalName !== undefined && (String(legalName || "").length < 2 || String(legalName || "").length > 200)) fieldErrors.legalName = "Legal name is required and must be 2 to 200 characters.";
+          if (gstNumber && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(String(gstNumber))) fieldErrors.gstNumber = "Enter a valid 15 character GSTIN.";
+          if (body.contractStartDate !== undefined && contractStartDate === undefined) fieldErrors.contractStartDate = "Choose a valid contract start date.";
+          if (body.contractEndDate !== undefined && contractEndDate === undefined) fieldErrors.contractEndDate = "Choose a valid contract end date.";
+          if (contractStartDate && contractEndDate && String(contractEndDate) < String(contractStartDate)) fieldErrors.contractEndDate = "End date must not precede the start date.";
           if (typeof name !== "string" || name.length < 2 || name.length > 160 ||
             [contactPerson, contactEmail, contactPhone, description, gstNumber, legalName, registeredAddress, billingAddress, contractNumber, contractNotes, contractStartDate, contractEndDate].some((value) => value === undefined) ||
+            (body.legalName !== undefined && (String(legalName || "").length < 2 || String(legalName || "").length > 200)) ||
             (contactEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(contactEmail))) ||
             (gstNumber && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(String(gstNumber))) ||
             !["UNSPECIFIED", "TRIAL", "ACTIVE", "EXPIRED", "CANCELLED"].includes(String(contractStatus)) ||
@@ -1589,7 +1811,8 @@ async function handlePlatformAdmin(request: Request, authUserId: string, url: UR
             (subscriptionPlanId !== "custom" && body.customEntitlements !== undefined && body.customEntitlements !== null) ||
             (contractStartDate && contractEndDate && String(contractEndDate) < String(contractStartDate)) ||
             !["PENDING", "ACTIVE", "SUSPENDED", "INACTIVE"].includes(String(status)) ||
-            (status === "ACTIVE" && current.provisioning_status !== "ACTIVE")) return { invalid: true };
+            (status === "ACTIVE" && current.provisioning_status !== "ACTIVE")) return { invalid: true, fieldErrors };
+          if (status === "INACTIVE" && current.status !== "INACTIVE") return { deactivationRequired: true };
           const [updated] = await tx`update platform.organisations set name=${name}, contact_person=${contactPerson},
             contact_email=${contactEmail}, contact_phone=${contactPhone}, description=${description},
             gst_number=${gstNumber}, legal_name=${legalName}, registered_address=${registeredAddress},
@@ -1598,7 +1821,7 @@ async function handlePlatformAdmin(request: Request, authUserId: string, url: UR
             contract_status=${contractStatus}, contract_notes=${contractNotes}, status=${status},
             subscription_plan_id=${subscriptionPlanId}, subscription_status=${subscriptionStatus},
             subscription_entitlements=${customEntitlements ? tx.json(customEntitlements) : null},
-            deleted_at=${status === "INACTIVE" ? current.deleted_at ?? new Date() : null},
+            deactivated_at=${status === "INACTIVE" ? current.deactivated_at ?? new Date() : null},
             updated_by=${authUserId}, updated_at=now()
             where id=${organisationId} returning *`;
           const action = status !== current.status ? `ORGANISATION_${status}` : "ORGANISATION_UPDATED";
@@ -1608,7 +1831,10 @@ async function handlePlatformAdmin(request: Request, authUserId: string, url: UR
           return updated;
         });
         if (!result) return failure(request, 404, "Organisation not found.");
-        if (result.invalid) return failure(request, 400, "Check the organisation details and provisioning status.");
+        if (result.deactivationRequired) return failure(request, 400, "Use the confirmed deactivation workflow and provide an audit reason.");
+        if (result.invalid) return failure(request, 400, "Check the organisation details and provisioning status.", {
+          fieldErrors: Object.keys(result.fieldErrors || {}).length ? result.fieldErrors : { form: "Check the organisation details and provisioning status." },
+        });
         return response(request, { organisation: publicOrganisation(result) });
       }
       if (accountRoute && method === "GET") {
@@ -1736,13 +1962,13 @@ async function handlePlatformAdmin(request: Request, authUserId: string, url: UR
         const loginId = body.loginId === undefined ? target.login_id : typeof body.loginId === "string" ? body.loginId.trim().toLowerCase() : "";
         if (!roles.includes(nextRole as typeof roles[number]) || !["ACTIVE", "INACTIVE"].includes(nextStatus)) return { error: { status: 400, message: "Invalid tenant role or status." } };
         if (target.is_primary_manager && body.loginId !== undefined) {
-          return { error: { status: 400, message: "Change the primary manager login through the organisation username workflow." } };
+          return { error: { status: 400, message: "The primary manager login ID cannot be changed through this account workflow." } };
         }
         if (!canChangePrimaryManagerAccount(target, nextRole, nextStatus)) {
           return { error: { status: 400, message: "The primary manager cannot be demoted or deactivated through account administration. Transfer the primary-manager designation first." } };
         }
         if (!name || name.length > 120 || !isValidLoginId(loginId)) return { error: { status: 400, message: "Name and login ID must be valid." } };
-        if ((nextRole !== target.role || nextStatus !== target.status) && (lockedOrg.status !== "ACTIVE" || lockedOrg.provisioning_status !== "ACTIVE")) {
+        if (lockedOrg.status !== "ACTIVE" || lockedOrg.provisioning_status !== "ACTIVE") {
           return { error: { status: 409, message: "This organisation is not active for account changes." } };
         }
         if (target.role === "ADMIN" && target.status === "ACTIVE" && (nextRole !== "ADMIN" || nextStatus !== "ACTIVE")) {
@@ -2751,7 +2977,7 @@ async function main(request: Request) {
     if (!isActiveTenantIdentity(identity)) return failure(request, 403, "This account or organisation is not active.");
     return await handleMyProfile(request, authResult.user.id, identity, path);
   }
-  if (path === "/organisations/username-availability" && !identity?.platformAdmin) {
+  if (["/organisations/code-availability", "/organisations/username-availability"].includes(path) && !identity?.platformAdmin) {
     return failure(request, 403, "Platform administrator access is required.");
   }
   if (identity?.platformAdmin) {

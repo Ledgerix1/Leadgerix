@@ -37,6 +37,17 @@ assert.match(email.text, /https:\/\/auth\.example\.test\/verify\?token=single-us
 assert.match(email.text, /single-use link/i);
 assert.doesNotMatch(email.html + email.text, /!A7/);
 
+const codeChangedWelcomeEmail = buildWelcomeEmail({
+  organisationName: "Northstar",
+  loginId: "primary.manager",
+  organisationCode: "northstar-new",
+  setupUrl: "https://auth.example.test/verify?token=single-use",
+  loginUrl: "https://app.example.test/login",
+  logoUrl: "https://app.example.test/brand/logo.png",
+});
+assert.match(codeChangedWelcomeEmail.html, /Login ID[\s\S]*primary\.manager[\s\S]*Organisation code[\s\S]*northstar-new/);
+assert.match(codeChangedWelcomeEmail.text, /primary\.manager as the Login ID and northstar-new as the organisation code/);
+
 const recoveryEmail = buildAccountRecoveryEmail({
   organisationName: "Northstar",
   loginId: "parts.manager",

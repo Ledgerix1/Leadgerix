@@ -102,13 +102,13 @@ export default function LoginModal({
           required
         />
         {!localMode && <>
-          <label className="lx-label" htmlFor="organisation-code">Organisation username</label>
+          <label className="lx-label" htmlFor="organisation-code">Organisation code</label>
           <input
             id="organisation-code"
             className="lx-input"
             value={organisationCode}
             onChange={(e) => setOrganisationCode(e.target.value)}
-            placeholder="Your organisation username"
+            placeholder="Your organisation code"
             autoComplete="organization"
             pattern="[a-z0-9]+(-[a-z0-9]+)*"
             maxLength={48}

@@ -196,7 +196,7 @@ test("isolated PostgreSQL tenant provisioning and isolation", { timeout: 120_000
     );
     assert.equal(rows[0].initial_schema, "ledgerix");
     assert.equal(Number(rows[0].schema_version), 1);
-    assert.equal(Number(rows[0].migration_count), 9);
+    assert.equal(Number(rows[0].migration_count), 11);
 
     const { rows: administrationSchema } = await adminPool.query(`
       SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='platform' AND table_name='organisations' AND column_name='gst_number') AS has_gst,
@@ -211,6 +211,7 @@ test("isolated PostgreSQL tenant provisioning and isolation", { timeout: 120_000
         EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='platform' AND tablename='notifications' AND policyname='runtime_read_own_notifications') AS notifications_read_policy,
         EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='platform' AND tablename='notifications' AND policyname='runtime_insert_creator_profile_notification') AS notifications_insert_policy,
         EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='platform' AND table_name='organisations' AND column_name='welcome_email_status') AS welcome_email_status,
+        EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='platform' AND table_name='organisations' AND column_name='deactivated_at') AS deactivated_at,
         EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='enforce_primary_manager_username_on_organisation' AND NOT tgisinternal) AS organisation_username_guard,
         EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='enforce_primary_manager_username_on_membership' AND NOT tgisinternal) AS membership_username_guard,
         EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='ledgerix' AND table_name='users' AND column_name='profile_picture_object_path') AS tenant_profile_picture_field,
@@ -218,7 +219,7 @@ test("isolated PostgreSQL tenant provisioning and isolation", { timeout: 120_000
         to_regclass('platform.username_availability_limits') IS NOT NULL AS username_check_limits,
         COALESCE((SELECT relrowsecurity FROM pg_class WHERE oid=to_regclass('platform.username_availability_limits')), false) AS username_limits_rls
     `);
-    assert.deepEqual(Object.values(administrationSchema[0]), [true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true]);
+    assert.deepEqual(Object.values(administrationSchema[0]), [true, true, true, true, true, true, true, true, true, true, true, true, true, false, false, true, true, true, true]);
 
     const { rows: tables } = await adminPool.query(`
       SELECT table_name FROM information_schema.tables
@@ -387,13 +388,27 @@ test("isolated PostgreSQL tenant provisioning and isolation", { timeout: 120_000
     throw error;
   } finally { primaryClient.release(); }
 
-  await t.test("the primary manager username must match the organisation username", async () => {
-    await assert.rejects(
-      adminPool.query("UPDATE platform.organisations SET slug=$1 WHERE id=$2", [`different-${suffix}`, organisationA]),
-      (error) => error.code === "P0001" && /must equal its primary manager login username/.test(error.message),
-    );
-    const { rows } = await adminPool.query("SELECT slug FROM platform.organisations WHERE id=$1", [organisationA]);
-    assert.equal(rows[0].slug, usernameA, "a rejected username change must leave the original username in place");
+  await t.test("the organisation code changes independently from its manager login and tenant schema", async () => {
+    const changedCode = `renamed-${suffix}-a`;
+    await adminPool.query("UPDATE platform.organisations SET slug=$1 WHERE id=$2", [changedCode, organisationA]);
+    const { rows } = await adminPool.query("SELECT slug, schema_name FROM platform.organisations WHERE id=$1", [organisationA]);
+    assert.equal(rows[0].slug, changedCode);
+    assert.equal(rows[0].schema_name, schemaA, "changing the public code must not rename the tenant schema");
+    const managerLogin = await withTenant(schemaA, organisationA, async (client) => client.query(
+      "SELECT login_id FROM users WHERE id=$1", [userIds.a],
+    ));
+    assert.equal(managerLogin.rows[0].login_id, usernameA, "changing the organisation code must not rename the account login ID");
+    await adminPool.query("UPDATE platform.organisations SET slug=$1 WHERE id=$2", [usernameA, organisationA]);
+    const competingCode = `shared-${suffix}`;
+    const claims = await Promise.allSettled([
+      adminPool.query("UPDATE platform.organisations SET slug=$1 WHERE id=$2", [competingCode, organisationA]),
+      adminPool.query("UPDATE platform.organisations SET slug=$1 WHERE id=$2", [competingCode, organisationB]),
+    ]);
+    assert.equal(claims.filter((result) => result.status === "fulfilled").length, 1, "only one concurrent organisation code claim may succeed");
+    const failedClaim = claims.find((result) => result.status === "rejected");
+    assert.equal(failedClaim.reason.code, "23505", "the registry unique constraint must reject the competing code claim");
+    await adminPool.query("UPDATE platform.organisations SET slug=$1 WHERE id=$2", [usernameA, organisationA]);
+    await adminPool.query("UPDATE platform.organisations SET slug=$1 WHERE id=$2", [usernameB, organisationB]);
   });
 
   await t.test("the application identity mapping selects only the authenticated member's tenant", async () => {
@@ -415,7 +430,7 @@ test("isolated PostgreSQL tenant provisioning and isolation", { timeout: 120_000
     assert.deepEqual(guessedUser, [], "guessing another tenant user's UUID must not return that user under this tenant context");
   });
 
-  await t.test("shared Edge Function guards enforce roles, user deactivation, and organisation suspension", async () => {
+  await t.test("shared Edge Function guards enforce roles, user deactivation, suspension, and organisation deactivation", async () => {
     assert.deepEqual(tenantRolePermissions("ADMIN"), {
       manageCatalog: true,
       manageAccounts: true,
@@ -441,6 +456,18 @@ test("isolated PostgreSQL tenant provisioning and isolation", { timeout: 120_000
     const suspended = await resolveTenantIdentity(authA);
     assert.equal(isActiveTenantIdentity(suspended), false, "the shared Edge Function guard must reject a suspended organisation");
     await adminPool.query("UPDATE platform.organisations SET status='ACTIVE' WHERE id=$1", [organisationA]);
+
+    await adminPool.query("UPDATE platform.organisations SET status='INACTIVE', deactivated_at=now() WHERE id=$1", [organisationA]);
+    const inactive = await resolveTenantIdentity(authA);
+    assert.equal(isActiveTenantIdentity(inactive), false, "the shared Edge Function guard must reject a deactivated organisation");
+    const preservedData = await withTenant(schemaA, organisationA, async (client) => client.query(
+      "SELECT id FROM parts WHERE id=$1", [partIds.a],
+    ));
+    assert.equal(preservedData.rows.length, 1, "deactivation must preserve tenant data for authorised administrator review");
+    const inactiveMetadata = await adminPool.query("SELECT deactivated_at, deleted_at FROM platform.organisations WHERE id=$1", [organisationA]);
+    assert.ok(inactiveMetadata.rows[0].deactivated_at, "deactivation should record its own lifecycle timestamp");
+    assert.equal(inactiveMetadata.rows[0].deleted_at, null, "deactivation must not be recorded as permanent deletion");
+    await adminPool.query("UPDATE platform.organisations SET status='ACTIVE', deactivated_at=null WHERE id=$1", [organisationA]);
 
     await adminPool.query("UPDATE platform.organisations SET provisioning_status='FAILED' WHERE id=$1", [organisationA]);
     const failedProvision = await resolveTenantIdentity(authA);
