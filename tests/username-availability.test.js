@@ -7,20 +7,20 @@ import {
   usernameResponseState,
 } from "../src/utils/usernameAvailability.js";
 
-test("availability messages cover empty, invalid, current, and checking values", () => {
-  assert.equal(usernameInputState("").message, "Enter a username to check availability.");
-  assert.equal(usernameInputState("bad name").message, "Enter a valid username.");
+test("organisation-code availability messages cover empty, invalid, current, and checking values", () => {
+  assert.equal(usernameInputState("").message, "Enter an organisation code.");
+  assert.equal(usernameInputState("bad name").message, "Enter a valid organisation code.");
   assert.deepEqual(usernameInputState("Shop-01", { currentUsername: "shop-01" }), {
-    username: "shop-01", status: "current", message: "Current username.",
+    username: "shop-01", status: "current", message: "Current organisation code.",
   });
   assert.deepEqual(usernameInputState("shop-01"), {
     username: "shop-01", status: "checking", message: "Checking availability...",
   });
 });
 
-test("only a boolean backend response can mark a username available or unavailable", () => {
-  assert.deepEqual(usernameResponseState({ available: true }), { status: "available", message: "Username is available." });
-  assert.deepEqual(usernameResponseState({ available: false }), { status: "unavailable", message: "Username is already taken." });
+test("only a boolean backend response can mark an organisation code available or unavailable", () => {
+  assert.deepEqual(usernameResponseState({ available: true }), { status: "available", message: "Organisation code is available." });
+  assert.deepEqual(usernameResponseState({ available: false }), { status: "unavailable", message: "This organisation code is already registered." });
   assert.deepEqual(usernameResponseState({}), usernameErrorState());
   assert.equal(usernameErrorState().message, "Unable to check availability. Please try again.");
 });

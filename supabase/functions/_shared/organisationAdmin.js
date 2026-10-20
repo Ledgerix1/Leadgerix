@@ -145,3 +145,22 @@ export function validateOrganisationProfile(body) {
   if (result.contactEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(result.contactEmail)) return null;
   return result;
 }
+
+export function validateOrganisationDeactivation(body, expectedName = "") {
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return { valid: false, fieldErrors: { form: "Provide deactivation details." } };
+  }
+  const operation = body.operation;
+  const reason = typeof body.reason === "string" ? body.reason.trim() : "";
+  const confirmationName = typeof body.confirmationName === "string" ? body.confirmationName.trim() : "";
+  const fieldErrors = {};
+  if (operation !== "DEACTIVATE") fieldErrors.operation = "Choose the supported deactivation operation.";
+  if (reason.length < 10 || reason.length > 1_000) fieldErrors.reason = "Enter a reason between 10 and 1,000 characters.";
+  if (!confirmationName || (expectedName && confirmationName !== expectedName)) {
+    fieldErrors.confirmationName = expectedName
+      ? "Enter the exact legal name shown above."
+      : "Type the organisation's legal name to confirm.";
+  }
+  if (Object.keys(fieldErrors).length) return { valid: false, fieldErrors };
+  return { valid: true, operation, reason, confirmationName };
+}

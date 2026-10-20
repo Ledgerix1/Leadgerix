@@ -208,7 +208,7 @@ export default function MyProfile({ session, onSessionUpdate, notify }) {
             <Field label="Username" note={profile.canChangeLoginId
               ? "Changing your username updates the login identity for this organisation."
               : profile.isPrimaryManager
-                ? "The primary manager username is shared with the organisation and must be changed by a platform administrator."
+                ? "The primary manager login ID is protected from self-service changes and managed separately from the organisation code."
                 : "This sign-in ID is managed by the platform authentication setup."} error={fieldErrors.loginId}>
               {editing && profile.canChangeLoginId
                 ? <input className="lx-input" value={form.loginId} minLength={3} maxLength={60} pattern="[a-z0-9._-]{3,60}" required autoComplete="username" onChange={(event) => setValue("loginId", event.target.value.trim().toLowerCase())} />

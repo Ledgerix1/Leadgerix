@@ -7,6 +7,7 @@ import {
   canManageOrganisationAccountTarget,
   inspectOrganisationLogo,
   MAX_ORGANISATION_LOGO_BYTES,
+  validateOrganisationDeactivation,
   validateOrganisationProfile,
 } from "../supabase/functions/_shared/organisationAdmin.js";
 
@@ -87,6 +88,26 @@ test("organisation profile validation accepts editable fields and validates emai
   assert.equal(validateOrganisationProfile({ contactEmail: "not-an-email" }), null);
   assert.equal(validateOrganisationProfile({ description: "x".repeat(4001) }), null);
   assert.equal(validateOrganisationProfile({}), null);
+});
+
+test("organisation deactivation requires a supported operation, a trimmed reason, and exact final confirmation", () => {
+  const valid = validateOrganisationDeactivation({
+    operation: "DEACTIVATE", reason: "  Contract ended  ", confirmationName: "Northstar Parts",
+  }, "Northstar Parts");
+  assert.equal(valid.valid, true);
+  assert.equal(valid.reason, "Contract ended");
+  assert.equal(validateOrganisationDeactivation({
+    operation: "PERMANENT_DELETE", reason: "Contract ended", confirmationName: "Northstar Parts",
+  }, "Northstar Parts").valid, false);
+  assert.equal(validateOrganisationDeactivation({
+    operation: "DEACTIVATE", reason: " \n ", confirmationName: "Northstar Parts",
+  }, "Northstar Parts").fieldErrors.reason !== undefined, true);
+  assert.equal(validateOrganisationDeactivation({
+    operation: "DEACTIVATE", reason: "Contract ended", confirmationName: "northstar parts",
+  }, "Northstar Parts").fieldErrors.confirmationName !== undefined, true);
+  assert.equal(validateOrganisationDeactivation({
+    operation: "DEACTIVATE", reason: "x".repeat(1001), confirmationName: "Northstar Parts",
+  }, "Northstar Parts").valid, false);
 });
 
 test("organisation account permissions preserve primary-manager and secondary-manager boundaries", () => {

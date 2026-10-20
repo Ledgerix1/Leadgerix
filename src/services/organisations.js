@@ -5,6 +5,24 @@ export async function getOrganisations() {
   return result.organisations;
 }
 
+export async function getOrganisation(id) {
+  const result = await requestApi(`/organisations/${encodeURIComponent(id)}`);
+  return result.organisation;
+}
+
+export async function getOrganisationAudit(id) {
+  const result = await requestApi(`/organisations/${encodeURIComponent(id)}/audit`);
+  return result.events;
+}
+
+export async function deactivateOrganisation(id, { reason, confirmationName }) {
+  const result = await requestApi(`/organisations/${encodeURIComponent(id)}/deactivation`, {
+    method: "POST",
+    body: { operation: "DEACTIVATE", reason, confirmationName },
+  });
+  return result.organisation;
+}
+
 export async function createOrganisation(organisation) {
   const result = await requestApi("/organisations", { method: "POST", body: organisation });
   return { ...result.organisation, welcomeEmailDeliveryError: result.welcomeEmailDeliveryError ?? null };
@@ -15,15 +33,25 @@ export async function updateOrganisation(id, changes) {
   return result.organisation;
 }
 
-export async function updateOrganisationUsername(id, username) {
-  const result = await requestApi(`/organisations/${encodeURIComponent(id)}/username`, { method: "PATCH", body: { username } });
+export async function changeOrganisationCode(id, code) {
+  const result = await requestApi(`/organisations/${encodeURIComponent(id)}/code`, { method: "PATCH", body: { code } });
   return result.organisation;
 }
 
-export async function checkOrganisationUsernameAvailability(username, organisationId = "") {
-  const query = new URLSearchParams({ username });
+export async function checkOrganisationCodeAvailability(code, organisationId = "") {
+  const query = new URLSearchParams({ code });
   if (organisationId) query.set("organisationId", organisationId);
-  return requestApi(`/organisations/username-availability?${query}`);
+  return requestApi(`/organisations/code-availability?${query}`);
+}
+
+export async function uploadAdminOrganisationLogo(id, file) {
+  const result = await requestApi(`/organisations/${encodeURIComponent(id)}/logo`, { method: "POST", body: file });
+  return result.logoUrl;
+}
+
+export async function removeAdminOrganisationLogo(id) {
+  const result = await requestApi(`/organisations/${encodeURIComponent(id)}/logo`, { method: "DELETE" });
+  return result.logoUrl;
 }
 
 export async function resendOrganisationWelcomeEmail(id) {

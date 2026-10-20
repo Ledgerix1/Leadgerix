@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { checkOrganisationUsernameAvailability } from "../services/organisations";
+import { checkOrganisationCodeAvailability } from "../services/organisations";
 import { createLatestRequestGate, usernameErrorState, usernameInputState, usernameResponseState } from "../utils/usernameAvailability";
 
 export default function useUsernameAvailability(value, { organisationId = "", currentUsername = "", enabled = true } = {}) {
@@ -19,7 +19,7 @@ export default function useUsernameAvailability(value, { organisationId = "", cu
     setResult(input);
     const timer = setTimeout(async () => {
       try {
-        const response = await checkOrganisationUsernameAvailability(username, organisationId);
+        const response = await checkOrganisationCodeAvailability(username, organisationId);
         if (requestGate.current.isLatest(requestVersion)) setResult({ username, ...usernameResponseState(response) });
       } catch {
         if (requestGate.current.isLatest(requestVersion)) setResult({ username, ...usernameErrorState() });

@@ -35,6 +35,11 @@ const protectedViews = {
   "/profile": "MY_PROFILE",
 };
 const viewPaths = Object.fromEntries(Object.entries(protectedViews).map(([path, view]) => [view, path]));
+const organisationDetailsPath = /^\/admin\/organisations\/([0-9a-f-]{36})$/i;
+
+function protectedViewForPath(path) {
+  return protectedViews[path] || (organisationDetailsPath.test(path) ? "ORGANISATIONS" : null);
+}
 
 export default function App() {
   const { session, login, logout, updateSession, loading: sessionLoading, error: sessionError } = useSession();
@@ -54,7 +59,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const protectedView = protectedViews[path];
+    const protectedView = protectedViewForPath(path);
     if (protectedView) setView(protectedView);
   }, [path]);
 
@@ -81,7 +86,7 @@ export default function App() {
   }, [sessionLoading, session, path, navigate]);
 
   useEffect(() => {
-    if (session?.role === "PLATFORM_ADMIN" && !protectedViews[path] && view === "DASHBOARD") setView("ORGANISATIONS");
+    if (session?.role === "PLATFORM_ADMIN" && !protectedViewForPath(path) && view === "DASHBOARD") setView("ORGANISATIONS");
   }, [session?.role, path, view]);
 
   const refreshInventory = useCallback(async () => {
@@ -119,7 +124,8 @@ export default function App() {
 
   const notify = (msg, kind = "good") => setToast({ msg, kind });
 
-  const isDashboardRoute = path === "/dashboard" || path === "/login" || Object.hasOwn(protectedViews, path);
+  const isDashboardRoute = path === "/dashboard" || path === "/login" || Boolean(protectedViewForPath(path));
+  const organisationDetailsMatch = path.match(organisationDetailsPath);
   if (path === "/reset-password") return <PasswordRecovery />;
   if (!isDashboardRoute) {
     return <PublicSite path={path} session={session} onNavigate={navigate} themeName={themeName} setThemeName={setThemeName} />;
@@ -143,8 +149,8 @@ export default function App() {
         demoCredentials={localDemoCredentials}
         onLogin={async (loginId, password, organisationCode) => {
           const user = await login(loginId, password, organisationCode);
-          setView(path !== "/login" && protectedViews[path]
-            ? protectedViews[path]
+          setView(path !== "/login" && protectedViewForPath(path)
+            ? protectedViewForPath(path)
             : user.role === "PLATFORM_ADMIN" ? "ORGANISATIONS" : "DASHBOARD");
           navigate(path === "/login" ? "/dashboard" : path);
         }}
@@ -217,6 +223,7 @@ export default function App() {
       renderAdminRoute={view === "PLATFORM_ACTIVITY" ? <PlatformActivity notify={notify} /> : null}
       renderOrganisationRoute={view === "ORGANISATION_USERS" ? <OrganisationUsers session={session} notify={notify} /> : view === "ORGANISATION_ACTIVITY" ? <OrganisationActivity notify={notify} /> : view === "ORGANISATION_PROFILE" ? <OrganisationProfile session={session} notify={notify} /> : null}
       renderMyProfile={view === "MY_PROFILE" ? <MyProfile session={session} onSessionUpdate={updateSession} notify={notify} /> : null}
+      organisationId={organisationDetailsMatch?.[1] || ""}
       onNavigate={navigate}
       themeName={themeName}
       setThemeName={setThemeName}
