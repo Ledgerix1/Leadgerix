@@ -14,7 +14,7 @@ Ledgerix can receive existing data from:
 ## Moving existing inventory
 
 1. Before using the deployed Supabase-backed app, export the old browser data using the Backup screen or download a Ledgerix JSON backup.
-2. Sign in as an ADMIN to the new app and verify the Supabase Auth profile has been linked as described in [README.md](README.md).
+2. Sign in as a MANAGER to the new app and verify the Supabase Auth profile has been linked as described in [README.md](README.md).
 3. Use Backup → Restore and confirm the warning. This atomically replaces the shared live inventory for every user.
 4. Download a new backup and compare parts, records, quantities, and values with the original.
 5. Keep the original export until the comparison is complete.

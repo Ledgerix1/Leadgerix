@@ -25,7 +25,7 @@ ALTER TABLE platform.organisations
     CHECK (logo_sha256 IS NULL OR logo_sha256 ~ '^[0-9a-f]{64}$');
 
 -- Recover only creators that are proven by the original creation audit event.
--- Rows without a reliable platform-admin actor stay unresolved (NULL).
+-- Rows without a reliable Leadgerix Admin actor stay unresolved (NULL).
 WITH creator_events AS (
   SELECT DISTINCT ON (a.organisation_id)
     a.organisation_id, a.actor_auth_user_id
@@ -48,7 +48,7 @@ GRANT UPDATE (
 ) ON platform.organisations TO ledgerix_runtime;
 
 -- The tenant-scoped profile update trigger must keep the new subscription
--- entitlement columns writable only from an authorised platform-admin context.
+-- entitlement columns writable only from an authorised Leadgerix Admin context.
 CREATE OR REPLACE FUNCTION platform.guard_organisation_profile_update()
 RETURNS TRIGGER
 LANGUAGE plpgsql

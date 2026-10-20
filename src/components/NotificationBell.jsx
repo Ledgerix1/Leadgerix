@@ -79,7 +79,7 @@ export default function NotificationBell({ session, onNavigate }) {
   };
 
   const openLink = async (event, notification) => {
-    if (notification.link !== "/admin/organisations" || session?.role !== "PLATFORM_ADMIN") return;
+    if (notification.link !== "/admin/organisations" || !session?.isLeadgerixAdmin) return;
     event.preventDefault();
     await markRead(notification);
     setOpen(false);
@@ -110,7 +110,7 @@ export default function NotificationBell({ session, onNavigate }) {
         {loading ? <div className="notification-state" role="status">Loading notifications…</div>
           : notifications.length === 0 ? <div className="notification-state"><Bell size={18} /><span>No notifications yet.</span></div>
             : <ol className="notification-list">{notifications.map((notification) => {
-              const canNavigate = notification.link === "/admin/organisations" && session?.role === "PLATFORM_ADMIN";
+              const canNavigate = notification.link === "/admin/organisations" && session?.isLeadgerixAdmin;
               return <li key={notification.id} className={`notification-item ${notification.readAt ? "read" : "unread"}`}>
                 <div className="notification-item-content">
                   <span className="notification-unread-dot" aria-hidden="true" />

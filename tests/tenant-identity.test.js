@@ -32,15 +32,15 @@ test("Auth identities preserve ledgerix addresses and scope other login IDs by o
   assert.throws(() => authEmailForLogin("manager", "bad code"), /Invalid login identity/);
 });
 
-test("tenant API permissions preserve administrator, manager, user, and viewer access", () => {
+test("tenant API permissions reserve account and catalog management for managers", () => {
   assert.deepEqual(tenantRolePermissions("ADMIN"), {
-    manageCatalog: true,
-    manageAccounts: true,
-    createOrEditCounts: true,
-  });
-  assert.deepEqual(tenantRolePermissions("MANAGER"), {
     manageCatalog: false,
     manageAccounts: false,
+    createOrEditCounts: false,
+  });
+  assert.deepEqual(tenantRolePermissions("MANAGER"), {
+    manageCatalog: true,
+    manageAccounts: true,
     createOrEditCounts: true,
   });
   assert.equal(tenantRolePermissions("USER").createOrEditCounts, true);
@@ -49,7 +49,7 @@ test("tenant API permissions preserve administrator, manager, user, and viewer a
     manageAccounts: false,
     createOrEditCounts: false,
   });
-  assert.equal(tenantRolePermissions("PLATFORM_ADMIN").manageAccounts, false);
+  assert.equal(tenantRolePermissions("ADMIN").manageAccounts, false);
 });
 
 test("tenant access requires an active user and active, provisioned organisation", () => {

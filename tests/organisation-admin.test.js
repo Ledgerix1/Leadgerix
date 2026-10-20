@@ -114,12 +114,11 @@ test("organisation account permissions preserve primary-manager and secondary-ma
   const primary = { is_primary_manager: true };
   const secondary = { is_primary_manager: false };
   assert.equal(canManageOrganisationAccounts(primary, "MANAGER"), true);
-  assert.equal(canManageOrganisationAccounts(secondary, "MANAGER"), false);
-  assert.equal(canManageOrganisationAccounts(secondary, "ADMIN"), true, "existing ADMIN accounts retain their current account-management permission");
+  assert.equal(canManageOrganisationAccounts(secondary, "MANAGER"), true, "organisation managers can manage their customer accounts");
+  assert.equal(canManageOrganisationAccounts(secondary, "ADMIN"), false, "the Leadgerix Admin is not a tenant account role");
 
   assert.equal(canCreateOrganisationAccountRole(primary, "MANAGER"), true);
   assert.equal(canCreateOrganisationAccountRole(secondary, "MANAGER"), false);
-  assert.equal(canCreateOrganisationAccountRole(primary, "PLATFORM_ADMIN"), false);
   assert.equal(canCreateOrganisationAccountRole(primary, "ADMIN"), false);
   assert.equal(canCreateOrganisationAccountRole(secondary, "VIEWER"), true);
 
@@ -129,7 +128,7 @@ test("organisation account permissions preserve primary-manager and secondary-ma
   assert.equal(canChangePrimaryManagerAccount(primaryAccount, "MANAGER", "INACTIVE"), false);
   assert.equal(canManageOrganisationAccountTarget(primary, "MANAGER", primaryAccount, "MANAGER"), false);
   assert.equal(canManageOrganisationAccountTarget(primary, "MANAGER", { role: "USER" }, "VIEWER"), true);
-  assert.equal(canManageOrganisationAccountTarget(secondary, "ADMIN", { role: "USER" }, "VIEWER"), true);
-  assert.equal(canManageOrganisationAccountTarget(secondary, "ADMIN", { role: "USER" }, "MANAGER"), false);
-  assert.equal(canManageOrganisationAccountTarget(secondary, "ADMIN", { role: "MANAGER" }, "MANAGER"), false);
+  assert.equal(canManageOrganisationAccountTarget(secondary, "MANAGER", { role: "USER" }, "VIEWER"), true);
+  assert.equal(canManageOrganisationAccountTarget(secondary, "MANAGER", { role: "USER" }, "MANAGER"), false);
+  assert.equal(canManageOrganisationAccountTarget(secondary, "MANAGER", { role: "MANAGER" }, "MANAGER"), false);
 });

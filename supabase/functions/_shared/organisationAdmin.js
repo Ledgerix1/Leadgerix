@@ -3,7 +3,7 @@ export const MAX_ORGANISATION_LOGO_BYTES = 2 * 1024 * 1024;
 const LOGO_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
 
 export function canManageOrganisationAccounts(membership, actorRole) {
-  return Boolean(membership?.is_primary_manager || actorRole === "ADMIN");
+  return Boolean(membership?.is_primary_manager || actorRole === "MANAGER");
 }
 
 export function canCreateOrganisationAccountRole(membership, role) {
@@ -17,7 +17,7 @@ export function canChangePrimaryManagerAccount(target, nextRole, nextStatus) {
 export function canManageOrganisationAccountTarget(membership, actorRole, target, nextRole) {
   if (!target || target.is_primary_manager) return false;
   if (membership?.is_primary_manager) return true;
-  return actorRole === "ADMIN" && !["ADMIN", "MANAGER"].includes(String(target.role)) && nextRole !== "MANAGER";
+  return actorRole === "MANAGER" && target.role !== "MANAGER" && nextRole !== "MANAGER";
 }
 
 function dimensionsAreSafe(width, height) {

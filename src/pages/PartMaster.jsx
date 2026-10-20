@@ -172,8 +172,8 @@ export default function PartMaster({
     }
   };
   return (
-    <div className={`part-master-layout ${role !== "ADMIN" ? "read-only" : ""}`}>
-      {role === "ADMIN" && (
+    <div className={`part-master-layout ${role !== "MANAGER" ? "read-only" : ""}`}>
+      {role === "MANAGER" && (
         <Panel title="Add new part">
           <form onSubmit={add} className="part-add-form">
             <div>
@@ -222,7 +222,7 @@ export default function PartMaster({
         title={`Parts catalog · ${parts.length.toLocaleString()} parts`}
         right={
           <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-            {role === "ADMIN" && <>
+            {role === "MANAGER" && <>
               <input id="part-import" type="file" accept=".csv,.xlsx,.xls" onChange={importParts} style={{ display: "none" }} />
               <label htmlFor="part-import" className="lx-btn-primary part-import-button" style={{ opacity: importing ? 0.65 : 1, cursor: importing ? "wait" : "pointer" }}>
                 <FileSpreadsheet size={15} />{importing ? "Importing…" : "Import file"}
@@ -246,7 +246,7 @@ export default function PartMaster({
               <th><button className="table-sort" onClick={() => setSort((current) => ({ key: "partNumber", direction: current.key === "partNumber" && current.direction === "asc" ? "desc" : "asc" }))}>Part number{sort.key === "partNumber" ? (sort.direction === "asc" ? " ↑" : " ↓") : ""}</button></th>
               <th><button className="table-sort" onClick={() => setSort((current) => ({ key: "description", direction: current.key === "description" && current.direction === "asc" ? "desc" : "asc" }))}>Description{sort.key === "description" ? (sort.direction === "asc" ? " ↑" : " ↓") : ""}</button></th>
               <th align="right"><button className="table-sort" onClick={() => setSort((current) => ({ key: "price", direction: current.key === "price" && current.direction === "asc" ? "desc" : "asc" }))}>Price{sort.key === "price" ? (sort.direction === "asc" ? " ↑" : " ↓") : ""}</button></th>
-              {role === "ADMIN" && <th></th>}
+              {role === "MANAGER" && <th></th>}
             </tr>
           </thead>
           <tbody>
@@ -307,7 +307,7 @@ export default function PartMaster({
                   <>
                     <td data-label="Description">{p.description}</td>
                     <td data-label="Price" align="right">{money(p.price)}</td>
-                    {role === "ADMIN" && (
+                    {role === "MANAGER" && (
                       <td data-label="Actions">
                         <div style={{ display: "flex", gap: 4 }}>
                           <button

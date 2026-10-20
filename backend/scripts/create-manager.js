@@ -39,16 +39,16 @@ if (!env.databaseUrl || !pool) {
   process.exit(1);
 }
 
-const loginId = (await prompt("Admin login ID: ")).toLowerCase();
-const name = await prompt("Admin name: ");
-const password = await prompt("Admin password: ", { hidden: true });
+const loginId = (await prompt("Organisation manager login ID: ")).toLowerCase();
+const name = await prompt("Organisation manager name: ");
+const password = await prompt("Organisation manager password: ", { hidden: true });
 
 if (!/^[a-z0-9._-]{3,60}$/.test(loginId)) {
   console.error("Login ID must be 3-60 lowercase letters, numbers, dots, underscores, or hyphens.");
   process.exit(1);
 }
 if (name.length < 1 || name.length > 120) {
-  console.error("Admin name must be between 1 and 120 characters.");
+  console.error("Manager name must be between 1 and 120 characters.");
   process.exit(1);
 }
 if (password.length < 8) {
@@ -66,14 +66,14 @@ try {
   const passwordHash = await bcrypt.hash(password, 12);
   await client.query(
     `INSERT INTO users (name, login_id, password_hash, role, status)
-     VALUES ($1, $2, $3, 'ADMIN', 'ACTIVE')`,
+     VALUES ($1, $2, $3, 'MANAGER', 'ACTIVE')`,
     [name, loginId, passwordHash],
   );
   await client.query("COMMIT");
-  console.log(`Admin user '${loginId}' created successfully.`);
+  console.log(`Organisation manager '${loginId}' created successfully.`);
 } catch (error) {
   await client.query("ROLLBACK");
-  console.error(error.message || "Unable to create admin user.");
+  console.error(error.message || "Unable to create organisation manager.");
   process.exitCode = 1;
 } finally {
   client.release();

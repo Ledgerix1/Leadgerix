@@ -86,8 +86,8 @@ export default function App() {
   }, [sessionLoading, session, path, navigate]);
 
   useEffect(() => {
-    if (session?.role === "PLATFORM_ADMIN" && !protectedViewForPath(path) && view === "DASHBOARD") setView("ORGANISATIONS");
-  }, [session?.role, path, view]);
+    if (session?.isLeadgerixAdmin && !protectedViewForPath(path) && view === "DASHBOARD") setView("ORGANISATIONS");
+  }, [session?.isLeadgerixAdmin, path, view]);
 
   const refreshInventory = useCallback(async () => {
     setInventoryError("");
@@ -104,7 +104,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!session || path !== "/dashboard" || session.role === "PLATFORM_ADMIN") {
+    if (!session || path !== "/dashboard" || session.isLeadgerixAdmin) {
       setParts([]);
       setRecords([]);
       setInventoryState("idle");
@@ -151,7 +151,7 @@ export default function App() {
           const user = await login(loginId, password, organisationCode);
           setView(path !== "/login" && protectedViewForPath(path)
             ? protectedViewForPath(path)
-            : user.role === "PLATFORM_ADMIN" ? "ORGANISATIONS" : "DASHBOARD");
+            : user.isLeadgerixAdmin ? "ORGANISATIONS" : "DASHBOARD");
           navigate(path === "/login" ? "/dashboard" : path);
         }}
       />
@@ -162,7 +162,7 @@ export default function App() {
 
   if (path === "/login") return <LoadingScreen />;
 
-  if (path === "/dashboard" && session.role !== "PLATFORM_ADMIN" && inventoryState !== "ready") {
+  if (path === "/dashboard" && !session.isLeadgerixAdmin && inventoryState !== "ready") {
     if (inventoryState === "loading") return <LoadingScreen />;
     return (
       <div style={{ minHeight: 560, display: "grid", placeItems: "center", fontFamily: "'Inter', system-ui, sans-serif" }}>

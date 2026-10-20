@@ -126,12 +126,12 @@ export async function listUsers({ search = "", role, status } = {}) {
     .map(publicUser);
 }
 
-export async function countActiveAdmins() {
+export async function countActiveManagers() {
   if (pool) {
-    const result = await pool.query("SELECT COUNT(*)::int AS count FROM users WHERE role = 'ADMIN' AND status = 'ACTIVE'");
+    const result = await pool.query("SELECT COUNT(*)::int AS count FROM users WHERE role = 'MANAGER' AND status = 'ACTIVE'");
     return result.rows[0].count;
   }
-  return getConfiguredUsers().filter((user) => user.role === "ADMIN" && user.status === "ACTIVE").length;
+  return getConfiguredUsers().filter((user) => user.role === "MANAGER" && user.status === "ACTIVE").length;
 }
 
 export async function createUser(input) {

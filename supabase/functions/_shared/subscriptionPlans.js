@@ -43,7 +43,7 @@ export function resolveEffectivePlan(planId, customEntitlements) {
 }
 
 export function accountCategoryForRole(role) {
-  if (role === "MANAGER" || role === "ADMIN") return "managers";
+  if (role === "MANAGER") return "managers";
   if (role === "USER") return "users";
   if (role === "VIEWER") return "viewers";
   return null;

@@ -97,7 +97,7 @@ export default function LiveSheet({ records, onUpdateRecord, onDeleteRecord, rol
                 <td data-label="Time">{record.time}</td>
                 <td data-label="Actions"><div style={{ display: "flex", gap: 5 }}>
                   {canEdit && <button className="lx-icon-btn" title="Edit entry" aria-label={`Edit ${record.part}`} onClick={() => setEditing(record.id)}><Pencil size={14} /></button>}
-                  {role === "ADMIN" && <button className="lx-icon-btn danger" title="Delete entry" aria-label={`Delete ${record.part}`} onClick={() => remove(record.id)}><Trash2 size={14} /></button>}
+                  {role === "MANAGER" && <button className="lx-icon-btn danger" title="Delete entry" aria-label={`Delete ${record.part}`} onClick={() => remove(record.id)}><Trash2 size={14} /></button>}
                 </div></td>
               </>}
             </tr>)}

@@ -27,7 +27,7 @@
     "db:test:setup": "node backend/scripts/setup-local-db.js --target test",
     "db:test:reset": "node backend/scripts/reset-local-test-db.js",
     "preview": "vite preview",
-    "create-admin": "npm run create-admin --prefix backend"
+    "create-manager": "npm run create-manager --prefix backend"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.117.3",

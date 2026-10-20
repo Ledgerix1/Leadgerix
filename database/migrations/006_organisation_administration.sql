@@ -47,7 +47,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS organisation_memberships_one_primary_manager_i
 
 -- Preserve compatibility for an existing tenant only when it has exactly one
 -- active manager/admin identity. Ambiguous legacy organisations require an
--- explicit platform-admin ownership assignment after migration.
+-- explicit Leadgerix Admin ownership assignment after migration.
 DO $$
 DECLARE
   v_org RECORD;
@@ -96,7 +96,7 @@ BEGIN
 
   IF OLD.is_primary_manager IS DISTINCT FROM NEW.is_primary_manager
      AND current_setting('app.platform_admin', true) IS DISTINCT FROM 'true' THEN
-    RAISE EXCEPTION 'Primary manager designation requires platform administration';
+    RAISE EXCEPTION 'Primary manager designation requires Leadgerix Admin access';
   END IF;
   RETURN NEW;
 END;

@@ -33,7 +33,7 @@ export default function Backup({
         const data = JSON.parse(reader.result);
         if (!Array.isArray(data.parts) || !Array.isArray(data.records))
           throw new Error("Could not read that file — is it a Leadgerix backup?");
-        if (!canRestore) throw new Error("Only an ADMIN can restore a backup.");
+        if (!canRestore) throw new Error("Only an organisation manager can restore a backup.");
         if (!window.confirm("This replaces the shared live inventory for every user. Continue?")) return;
         await onRestoreBackup(data);
         notify("Backup restored.");
@@ -53,7 +53,7 @@ export default function Backup({
       </Panel>
       <Panel title="Restore from a backup" className="backup-card">
         <span className="backup-icon"><ShieldCheck size={20} /></span>
-        <p>{canRestore ? "Restore a previous Leadgerix JSON backup. This will replace the shared inventory for every user." : "Restoring is restricted to administrators to protect shared inventory data."}</p>
+        <p>{canRestore ? "Restore a previous Leadgerix JSON backup. This will replace the shared inventory for every user." : "Restoring is restricted to organisation managers to protect shared inventory data."}</p>
         <input
           ref={fileRef}
           type="file"

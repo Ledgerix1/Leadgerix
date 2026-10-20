@@ -4,8 +4,9 @@ const databaseName = "ledgerix-local-v1";
 const storeName = "app-state";
 const demoLoginId = "admin";
 const demoPassword = "Ledgerix123!";
-const demoPlatformAdminLoginId = "platform-admin";
-const demoPlatformAdminPassword = "LocalPlatform123!";
+const demoLeadgerixAdminLoginId = "leadgerix-admin";
+const demoLeadgerixAdminPassword = "LeadgerixOwner123!";
+const legacyPlatformAdminLoginId = "platform-admin";
 
 function id() {
   return crypto.randomUUID();
@@ -26,7 +27,7 @@ function passwordDigest(password, salt) {
   );
 }
 
-async function makeUser(name, loginId, password, role = "ADMIN") {
+async function makeUser(name, loginId, password, role = "MANAGER", isLeadgerixAdmin = false) {
   const salt = crypto.randomUUID();
   return {
     id: id(),
@@ -35,6 +36,7 @@ async function makeUser(name, loginId, password, role = "ADMIN") {
     passwordSalt: salt,
     passwordHash: await passwordDigest(password, salt),
     role,
+    isLeadgerixAdmin,
     status: "ACTIVE",
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
@@ -43,8 +45,8 @@ async function makeUser(name, loginId, password, role = "ADMIN") {
 
 async function initialState() {
   const users = [
-    await makeUser("Local Administrator", demoLoginId, demoPassword),
-    await makeUser("Local Platform Administrator", demoPlatformAdminLoginId, demoPlatformAdminPassword, "PLATFORM_ADMIN"),
+    await makeUser("Local Organisation Manager", demoLoginId, demoPassword),
+    await makeUser("Leadgerix Admin", demoLeadgerixAdminLoginId, demoLeadgerixAdminPassword, "ADMIN", true),
   ];
   const locations = ["STORE-A1", "STORE-B2", "WORKSHOP", "WAREHOUSE"];
   const parts = Array.from({ length: 1000 }, (_, index) => {
@@ -105,9 +107,16 @@ async function accessState(update) {
       try {
         const state = request.result || structuredClone(seed);
         state.users ||= [];
-        if (!state.users.some((user) => user.loginId === demoPlatformAdminLoginId)) {
-          const localPlatformAdmin = seed.users.find((user) => user.loginId === demoPlatformAdminLoginId);
-          if (localPlatformAdmin) state.users.push(structuredClone(localPlatformAdmin));
+        state.users = state.users.map((user) => {
+          if (user.role === "PLATFORM_ADMIN" || user.loginId === legacyPlatformAdminLoginId || user.loginId === demoLeadgerixAdminLoginId) {
+            return { ...user, loginId: demoLeadgerixAdminLoginId, role: "ADMIN", isLeadgerixAdmin: true };
+          }
+          if (user.role === "ADMIN") return { ...user, role: "MANAGER", isLeadgerixAdmin: false };
+          return user;
+        });
+        if (!state.users.some((user) => user.isLeadgerixAdmin)) {
+          const localLeadgerixAdmin = seed.users.find((user) => user.isLeadgerixAdmin);
+          if (localLeadgerixAdmin) state.users.push(structuredClone(localLeadgerixAdmin));
         }
         result = update(state);
         store.put(state, "state");
@@ -125,8 +134,8 @@ async function accessState(update) {
 
 export const localDatabaseEnabled = import.meta.env.VITE_LOCAL_DB === "true";
 export const localDemoCredentials = Object.freeze([
-  Object.freeze({ label: "Organisation administrator", loginId: demoLoginId, password: demoPassword }),
-  Object.freeze({ label: "Platform administrator", loginId: demoPlatformAdminLoginId, password: demoPlatformAdminPassword }),
+  Object.freeze({ label: "Organisation manager", loginId: demoLoginId, password: demoPassword }),
+  Object.freeze({ label: "Leadgerix Admin", loginId: demoLeadgerixAdminLoginId, password: demoLeadgerixAdminPassword }),
 ]);
 
 export async function getLocalSession() {
@@ -189,8 +198,9 @@ export async function requestLocalApi(path, { method = "GET", body } = {}) {
       profilePictureUrl: user.profilePictureUrl || null,
       email: null,
       emailNote: "A personal email address is not stored for this account. Your username is used to sign in.",
-      canChangeLoginId: user.role !== "PLATFORM_ADMIN" && !user.isPrimaryManager,
-      organisation: user.role === "PLATFORM_ADMIN" ? null : { id: "local-organisation", name: "Local demo organisation", slug: "ledgerix" },
+      isLeadgerixAdmin: Boolean(user.isLeadgerixAdmin),
+      canChangeLoginId: !user.isLeadgerixAdmin && !user.isPrimaryManager,
+      organisation: user.isLeadgerixAdmin ? null : { id: "local-organisation", name: "Local demo organisation", slug: "ledgerix" },
     } };
     if (path === "/me" && method === "PATCH") {
       const allowed = new Set(["name", "loginId", "phoneNumber", "address", "designation"]);
@@ -198,7 +208,7 @@ export async function requestLocalApi(path, { method = "GET", body } = {}) {
       if (body.name !== undefined && (typeof body.name !== "string" || !body.name.trim() || body.name.trim().length > 120)) throw new Error("Enter a name between 1 and 120 characters.");
       if (body.loginId !== undefined) {
         const loginId = typeof body.loginId === "string" ? body.loginId.trim().toLowerCase() : "";
-        if (user.role === "PLATFORM_ADMIN" || user.isPrimaryManager) throw new Error("This username must be changed through its account administration workflow.");
+        if (user.isLeadgerixAdmin || user.isPrimaryManager) throw new Error("This username must be changed through its account administration workflow.");
         if (!/^[a-z0-9._-]{3,60}$/.test(loginId)) throw new Error("Use 3–60 lowercase letters, numbers, dots, underscores, or dashes.");
         if (state.users.some((item) => item.id !== user.id && item.loginId.toLowerCase() === loginId)) throw new Error("That username is already used in this organisation.");
         user.loginId = loginId;
@@ -212,8 +222,9 @@ export async function requestLocalApi(path, { method = "GET", body } = {}) {
         ...publicUser(user), phoneNumber: user.phoneNumber || null, address: user.address || null,
         designation: user.designation || null, profilePictureUrl: user.profilePictureUrl || null,
         email: null, emailNote: "A personal email address is not stored for this account. Your username is used to sign in.",
-        canChangeLoginId: user.role !== "PLATFORM_ADMIN" && !user.isPrimaryManager,
-        organisation: user.role === "PLATFORM_ADMIN" ? null : { id: "local-organisation", name: "Local demo organisation", slug: "ledgerix" },
+        isLeadgerixAdmin: Boolean(user.isLeadgerixAdmin),
+        canChangeLoginId: !user.isLeadgerixAdmin && !user.isPrimaryManager,
+        organisation: user.isLeadgerixAdmin ? null : { id: "local-organisation", name: "Local demo organisation", slug: "ledgerix" },
       } };
     }
     if (path === "/me/profile-picture" && method === "POST") {
@@ -232,11 +243,11 @@ export async function requestLocalApi(path, { method = "GET", body } = {}) {
     }
     if (path === "/inventory" && method === "GET") return { parts: state.parts, records: state.records };
     if (requestPath === "/public-requests") {
-      if (user.role !== "PLATFORM_ADMIN") throw new Error("Platform administrator access is required.");
+      if (!user.isLeadgerixAdmin) throw new Error("Leadgerix Admin access is required.");
       if (method === "GET") return { requests: [] };
     }
     if (/^\/public-requests\//.test(requestPath)) {
-      if (user.role !== "PLATFORM_ADMIN") throw new Error("Platform administrator access is required.");
+      if (!user.isLeadgerixAdmin) throw new Error("Leadgerix Admin access is required.");
       throw new Error("No public request is stored in this local demo.");
     }
     if (path === "/parts" && method === "POST") {
@@ -301,12 +312,12 @@ export async function requestLocalApi(path, { method = "GET", body } = {}) {
       }
     }
     if (path === "/backup/restore" && method === "POST") {
-      if (user.role !== "ADMIN") throw new Error("Only an ADMIN can restore a backup.");
+      if (user.role !== "MANAGER") throw new Error("Only an organisation manager can restore a backup.");
       state.parts = body.parts.map((part) => ({ ...part, id: part.id || id(), price: Number(part.price || 0) }));
       state.records = body.records.map((record) => ({ ...record, id: record.id || id(), qty: Number(record.qty || 0), price: Number(record.price || 0), value: Number(record.value ?? Number(record.qty || 0) * Number(record.price || 0)) }));
       return { restored: true };
     }
-    if (path.startsWith("/users") && user.role !== "ADMIN") throw new Error("You are not authorized to manage users.");
+    if (path.startsWith("/users") && user.role !== "MANAGER") throw new Error("You are not authorized to manage users.");
     if ((path === "/users" || path.startsWith("/users?")) && method === "GET") {
       const filters = new URLSearchParams(path.split("?")[1] || "");
       const search = (filters.get("search") || "").toLowerCase();
