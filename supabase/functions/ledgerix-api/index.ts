@@ -2737,7 +2737,12 @@ async function main(request: Request) {
   let identity: Record<string, any> | null = null;
   try {
     identity = await resolveIdentity(authResult.user.id) as Record<string, any> | null;
-  } catch {
+  } catch (error) {
+    const databaseError = error as { name?: unknown; code?: unknown };
+    console.error("Unable to establish organisation context.", {
+      errorName: typeof databaseError?.name === "string" ? databaseError.name : "UnknownError",
+      errorCode: typeof databaseError?.code === "string" ? databaseError.code : "UNKNOWN",
+    });
     return failure(request, 503, "Unable to establish the organisation context.");
   }
   if (path === "/me" || path === "/me/profile-picture") {
