@@ -17,11 +17,11 @@ export function isActiveTenantIdentity(identity) {
 }
 
 export function tenantRolePermissions(role) {
-  const administrator = role === "ADMIN";
+  const manager = role === "MANAGER";
   return {
-    manageCatalog: administrator,
-    manageAccounts: administrator,
-    createOrEditCounts: ["ADMIN", "MANAGER", "USER"].includes(role),
+    manageCatalog: manager,
+    manageAccounts: manager,
+    createOrEditCounts: ["MANAGER", "USER"].includes(role),
   };
 }
 

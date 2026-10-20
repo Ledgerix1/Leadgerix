@@ -139,7 +139,7 @@ export default function OrganisationUsers({ session, notify }) {
           {!subscription.overLimit && statusUnavailable && <div className="subscription-warning" role="status">
             <ShieldCheck size={15} /><p>New accounts are unavailable while the subscription is {subscription.status.toLowerCase()}. Contact Leadgerix if you need help.</p>
           </div>}
-          <p className="subscription-note">Only active organisation accounts use seats. The primary manager counts as a manager; platform administrators do not. Deactivated accounts do not consume seats. Pending invitations are not used by this account system.</p>
+          <p className="subscription-note">Only active organisation accounts use seats. The primary manager counts as a manager; the Leadgerix Admin is not an organisation account. Deactivated accounts do not consume seats. Pending invitations are not used by this account system.</p>
         </div>
       </Panel>}
 
@@ -160,13 +160,13 @@ export default function OrganisationUsers({ session, notify }) {
       <Panel title={`Team access · ${total} accounts`} right={<div className="org-heading-actions"><button className="lx-btn-primary" disabled={!canCreateAny} onClick={openCreate}><Plus size={14} />Create account</button><button className="lx-icon-btn" onClick={load} aria-label="Refresh accounts"><RefreshCw size={14} /></button></div>}>
         <div className="user-filters">
           <input className="lx-input" placeholder="Search name or login ID…" value={search} onChange={(event) => { setPage(1); setSearch(event.target.value); }} aria-label="Search organisation users" />
-          <select className="lx-input" value={roleFilter} onChange={(event) => { setPage(1); setRoleFilter(event.target.value); }}><option value="">All roles</option><option value="MANAGER">Manager</option><option value="ADMIN">Legacy administrator</option><option value="USER">Employee user</option><option value="VIEWER">Viewer</option></select>
+          <select className="lx-input" value={roleFilter} onChange={(event) => { setPage(1); setRoleFilter(event.target.value); }}><option value="">All roles</option><option value="MANAGER">Manager</option><option value="USER">Employee user</option><option value="VIEWER">Viewer</option></select>
           <select className="lx-input" value={statusFilter} onChange={(event) => { setPage(1); setStatusFilter(event.target.value); }}><option value="">All status</option><option value="ACTIVE">Active</option><option value="INACTIVE">Inactive</option></select>
         </div>
-        {users.some((user) => user.isPrimaryManager) && <p className="org-permission-note"><ShieldCheck size={15} /> The primary manager account is protected. Only a Leadgerix platform administrator can edit, deactivate, replace, or start recovery for this account.</p>}
+        {users.some((user) => user.isPrimaryManager) && <p className="org-permission-note"><ShieldCheck size={15} /> The primary manager account is protected. Only the Leadgerix Admin can edit, deactivate, replace, or start recovery for this account.</p>}
         {loading ? <div className="lx-empty">Loading organisation accounts…</div> : users.length === 0 ? <div className="users-empty-state"><span className="backup-icon"><Users size={20} /></span><h3>{total ? "No matching accounts" : "No organisation accounts"}</h3><p>Create employee, viewer, or secondary manager access for this organisation.</p></div> : <div className="lx-table-wrap"><table className="lx-table responsive-cards"><thead><tr><th>Name</th><th>Login ID</th><th>Role</th><th>Status</th><th>Created</th><th>Actions</th></tr></thead><tbody>{users.map((user) => {
           const protectedAccount = user.isPrimaryManager;
-          const canManageTarget = !protectedAccount && (session.isPrimaryManager || !["ADMIN", "MANAGER"].includes(user.role));
+          const canManageTarget = !protectedAccount && (session.isPrimaryManager || user.role !== "MANAGER");
           return <tr key={user.id}>
             <td data-label="Name"><strong>{user.name}</strong>{protectedAccount && <span className="primary-manager-badge"><ShieldCheck size={12} />Primary manager</span>}</td>
             <td data-label="Login ID">{user.loginId}</td><td data-label="Role"><span className="status-chip">{user.role === "USER" ? "EMPLOYEE" : user.role}</span></td>
@@ -178,8 +178,8 @@ export default function OrganisationUsers({ session, notify }) {
         {maxPage > 1 && <div className="org-pagination"><span>Page {page} of {maxPage} · {total} accounts</span><div><button className="lx-icon-btn" disabled={page <= 1} onClick={() => setPage((value) => value - 1)} aria-label="Previous page"><ChevronLeft size={16} /></button><button className="lx-icon-btn" disabled={page >= maxPage} onClick={() => setPage((value) => value + 1)} aria-label="Next page"><ChevronRight size={16} /></button></div></div>}
       </Panel>
 
-      {!session.isPrimaryManager && session.role === "ADMIN" && <Panel title="Account permission">
-        <p className="org-permission-note"><UserRoundPlus size={16} /> Your existing administrator role can manage employee and viewer accounts. Only the organisation's primary manager may create or edit secondary manager accounts.</p>
+      {!session.isPrimaryManager && session.role === "MANAGER" && <Panel title="Account permission">
+        <p className="org-permission-note"><UserRoundPlus size={16} /> Managers can manage employee and viewer accounts. Only the organisation's primary manager may create or edit secondary manager accounts.</p>
       </Panel>}
     </div>
   );

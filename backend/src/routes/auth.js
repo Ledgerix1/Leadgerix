@@ -70,7 +70,7 @@ router.get("/protected", authenticate, (req, res) => {
   res.json({ user: req.user });
 });
 
-router.get("/admin-check", authenticate, authorize("ADMIN"), (req, res) => {
+router.get("/manager-check", authenticate, authorize("MANAGER"), (req, res) => {
   res.json({ authorized: true, role: req.user.role });
 });
 

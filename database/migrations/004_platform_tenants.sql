@@ -201,7 +201,7 @@ BEGIN
     WHERE schema_name = v_schema AND version = 1
   ) THEN
     IF NOT EXISTS (SELECT 1 FROM pg_type t JOIN pg_namespace n ON n.oid=t.typnamespace WHERE n.nspname=v_schema AND t.typname='user_role') THEN
-      EXECUTE format('CREATE TYPE %I.user_role AS ENUM (''ADMIN'', ''MANAGER'', ''USER'', ''VIEWER'')', v_schema);
+      EXECUTE format('CREATE TYPE %I.user_role AS ENUM (''MANAGER'', ''USER'', ''VIEWER'')', v_schema);
     END IF;
     IF NOT EXISTS (SELECT 1 FROM pg_type t JOIN pg_namespace n ON n.oid=t.typnamespace WHERE n.nspname=v_schema AND t.typname='record_status') THEN
       EXECUTE format('CREATE TYPE %I.record_status AS ENUM (''ACTIVE'', ''INACTIVE'')', v_schema);
@@ -225,6 +225,10 @@ BEGIN
         auth_user_id UUID UNIQUE REFERENCES auth.users(id) ON DELETE SET NULL
       )
     $q$, v_schema);
+    EXECUTE format(
+      'ALTER TABLE %I.users ADD CONSTRAINT users_role_no_admin_check CHECK (role::text <> ''ADMIN'')',
+      v_schema
+    );
     EXECUTE format($q$
       CREATE TABLE IF NOT EXISTS %1$I.parts (
         id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

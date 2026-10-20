@@ -34,7 +34,7 @@ export default function OrganisationActivity({ notify }) {
   return (
     <div style={{ display: "grid", gap: 16 }}>
       <Panel title="Organisation activity" right={<button className="lx-icon-btn" onClick={load} aria-label="Refresh activity"><RefreshCw size={14} /></button>}>
-        <p className="org-permission-note">This feed includes activity from your organisation only. Platform administrators review cross-organisation events in their separate monitoring dashboard.</p>
+        <p className="org-permission-note">This feed includes activity from your organisation only. The Leadgerix Admin reviews cross-organisation events in the monitoring dashboard.</p>
         <div className="activity-filters">
           <label className="lx-label">Search<input className="lx-input" value={search} maxLength={120} placeholder="Action, record, or actor" onChange={(event) => setSearch(event.target.value)} /></label>
           <label className="lx-label">From<input className="lx-input" type="date" value={from} onChange={(event) => setFrom(event.target.value)} /></label>

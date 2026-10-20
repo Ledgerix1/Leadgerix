@@ -101,7 +101,7 @@ export default function OrganisationProfile({ session, notify }) {
   if (loading) return <Panel title="Organisation profile"><div className="lx-empty">Loading organisation details…</div></Panel>;
   if (!profile || !form) return <Panel title="Organisation profile"><div className="lx-empty" role="alert">Organisation profile is unavailable.</div></Panel>;
 
-  const canEdit = Boolean(session.isPrimaryManager || session.role === "ADMIN");
+  const canEdit = Boolean(session.isPrimaryManager || session.role === "MANAGER");
   const shownLogo = previewUrl || profile.logoUrl;
   return (
     <div style={{ display: "grid", gap: 16 }}>

@@ -83,7 +83,7 @@ export default function Dashboard({
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const can = (permission) => hasPermission(session.role, permission);
-  const canManageOrganisationUsers = Boolean(session.isPrimaryManager || session.role === "ADMIN");
+  const canManageOrganisationUsers = Boolean(session.isPrimaryManager || session.role === "MANAGER");
   const viewPermissions = {
     COUNTING: PERMISSIONS.COUNTING_CREATE,
     LIVESHEET: PERMISSIONS.LIVE_SHEET_VIEW,
@@ -98,13 +98,13 @@ export default function Dashboard({
     PLATFORM_ACTIVITY: PERMISSIONS.ORGANISATIONS_MANAGE,
   };
   const unauthorizedView = view === "PLATFORM_ACTIVITY"
-    ? session.role !== "PLATFORM_ADMIN"
+    ? !session.isLeadgerixAdmin
     : view === "ORGANISATION_USERS"
-      ? !canManageOrganisationUsers || session.role === "PLATFORM_ADMIN"
+      ? !canManageOrganisationUsers || session.isLeadgerixAdmin
       : view === "ORGANISATION_ACTIVITY"
-        ? !canManageOrganisationUsers || session.role === "PLATFORM_ADMIN"
+        ? !canManageOrganisationUsers || session.isLeadgerixAdmin
       : view === "ORGANISATION_PROFILE"
-        ? !canManageOrganisationUsers || session.role === "PLATFORM_ADMIN"
+        ? !canManageOrganisationUsers || session.isLeadgerixAdmin
         : viewPermissions[view] && !can(viewPermissions[view]);
 
   return (
@@ -125,7 +125,7 @@ export default function Dashboard({
       "--success-color": t.good,
     }}>
       <Sidebar view={view} setView={(nextView) => { setView(nextView); setMobileOpen(false); }}
-        role={session.role} canManageOrganisationUsers={canManageOrganisationUsers} collapsed={collapsed} mobileOpen={mobileOpen} />
+        role={session.role} isLeadgerixAdmin={session.isLeadgerixAdmin} canManageOrganisationUsers={canManageOrganisationUsers} collapsed={collapsed} mobileOpen={mobileOpen} />
       {mobileOpen && <button className="sidebar-backdrop" aria-label="Close navigation" onClick={() => setMobileOpen(false)} />}
       <div className="lx-main">
         <TopBar
@@ -177,7 +177,7 @@ export default function Dashboard({
           {!unauthorizedView && view === "SEARCH" && <SearchParts parts={parts} records={records} />}
           {!unauthorizedView && view === "BACKUP" && can(PERMISSIONS.BACKUP_EXPORT) && (
             <Backup parts={parts} records={records} onRestoreBackup={onRestoreBackup}
-              canRestore={session.role === "ADMIN"} notify={notify} />
+              canRestore={session.role === "MANAGER"} notify={notify} />
           )}
           {!unauthorizedView && view === "USERS" && can(PERMISSIONS.USERS_MANAGE) && (
             <UserManagement session={session} notify={notify} />
@@ -205,7 +205,7 @@ function Unauthorized() {
   return <div className="lx-empty">You are not authorized to access this section.</div>;
 }
 
-function Sidebar({ view, setView, role, canManageOrganisationUsers, collapsed, mobileOpen }) {
+function Sidebar({ view, setView, role, isLeadgerixAdmin, canManageOrganisationUsers, collapsed, mobileOpen }) {
   const items = [
     { id: "DASHBOARD", label: "Dashboard", icon: LayoutDashboard },
     { id: "MY_PROFILE", label: "My Profile", icon: CircleUserRound },
@@ -233,9 +233,9 @@ function Sidebar({ view, setView, role, canManageOrganisationUsers, collapsed, m
       <div className="nav-section-label">WORKSPACE</div>
       <nav className="lx-nav" aria-label="Main navigation">
         {items.filter((item) => ["ORGANISATION_USERS", "ORGANISATION_ACTIVITY", "ORGANISATION_PROFILE"].includes(item.id)
-          ? canManageOrganisationUsers && role !== "PLATFORM_ADMIN"
+          ? canManageOrganisationUsers && !isLeadgerixAdmin
           : hasPermission(role, item.permission) || !item.permission)
-          .filter((item) => role !== "PLATFORM_ADMIN" || ["MY_PROFILE", "ORGANISATIONS", "PLATFORM_ACTIVITY", "PUBLIC_FEEDBACK", "PUBLIC_ENQUIRIES"].includes(item.id))
+          .filter((item) => !isLeadgerixAdmin || ["MY_PROFILE", "ORGANISATIONS", "PLATFORM_ACTIVITY", "PUBLIC_FEEDBACK", "PUBLIC_ENQUIRIES"].includes(item.id))
           .map(({ id, label, icon: Icon }) => (
           <button key={id} onClick={() => setView(id)} className={`lx-nav-item ${view === id ? "active" : ""}`}
             title={collapsed ? label : undefined} aria-current={view === id ? "page" : undefined}>
@@ -283,7 +283,7 @@ function TopBar({ session, themeName, setThemeName, onLogout, view, onMenu, coll
             <span className="user-avatar">{session.profilePictureUrl
               ? <img src={session.profilePictureUrl} alt="" />
               : initials}</span>
-            <span className="user-meta"><strong>{session.name || session.loginId}</strong><small>{session.role === "PLATFORM_ADMIN" ? "Platform administrator" : session.isPrimaryManager ? "Primary organisation manager" : session.role}</small></span>
+            <span className="user-meta"><strong>{session.name || session.loginId}</strong><small>{session.isLeadgerixAdmin ? "Leadgerix Admin" : session.isPrimaryManager ? "Primary organisation manager" : session.role}</small></span>
           </span>
         </button>
         <button onClick={onLogout} className="lx-icon-btn logout-btn" title="Log out" aria-label="Log out"><LogOut size={16} /></button>

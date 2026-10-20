@@ -2,7 +2,7 @@ import { Router } from "express";
 import { authenticate } from "../middleware/authenticate.js";
 import { authorizePermission } from "../middleware/authorizePermission.js";
 import { PERMISSIONS } from "../auth/roles.js";
-import { countActiveAdmins, createUser, deleteUser, findUserById, listUsers, updateUser } from "../auth/userStore.js";
+import { countActiveManagers, createUser, deleteUser, findUserById, listUsers, updateUser } from "../auth/userStore.js";
 import { recordActivity } from "../audit/activityLog.js";
 
 const router = Router();
@@ -35,13 +35,13 @@ router.patch("/:id", async (req, res) => {
     const next = req.body || {};
     const isSelf = existing.id === req.user.sub;
     const becomesInactive = next.status === "INACTIVE";
-    const losesAdmin = next.role !== undefined && next.role !== "ADMIN";
-    if (isSelf && (becomesInactive || losesAdmin)) return res.status(400).json({ error: "You cannot disable or remove your own ADMIN access." });
-    if (existing.role === "ADMIN" && existing.status === "ACTIVE" && (becomesInactive || losesAdmin) && await countActiveAdmins() <= 1) {
-      return res.status(400).json({ error: "The final active ADMIN account must remain active." });
+    const losesManager = next.role !== undefined && next.role !== "MANAGER";
+    if (isSelf && (becomesInactive || losesManager)) return res.status(400).json({ error: "You cannot disable or remove your own manager access." });
+    if (existing.role === "MANAGER" && existing.status === "ACTIVE" && (becomesInactive || losesManager) && await countActiveManagers() <= 1) {
+      return res.status(400).json({ error: "The final active organisation manager must remain active." });
     }
     const user = await updateUser(existing.id, next);
-    recordActivity({ userId: req.user.sub, action: becomesInactive ? "USER_DEACTIVATED" : next.status === "ACTIVE" ? "USER_ACTIVATED" : losesAdmin ? "ROLE_CHANGED" : next.password ? "PASSWORD_CHANGED" : "USER_UPDATED", entityType: "USER", entityId: user.id, description: `Updated user ${user.loginId}.` });
+    recordActivity({ userId: req.user.sub, action: becomesInactive ? "USER_DEACTIVATED" : next.status === "ACTIVE" ? "USER_ACTIVATED" : losesManager ? "ROLE_CHANGED" : next.password ? "PASSWORD_CHANGED" : "USER_UPDATED", entityType: "USER", entityId: user.id, description: `Updated user ${user.loginId}.` });
     return res.json({ user });
   } catch (error) { return sendError(res, error); }
 });
@@ -51,7 +51,7 @@ router.delete("/:id", async (req, res) => {
     const existing = await findUserById(req.params.id);
     if (!existing) return res.status(404).json({ error: "User not found." });
     if (existing.id === req.user.sub) return res.status(400).json({ error: "You cannot delete your own account." });
-    if (existing.role === "ADMIN" && existing.status === "ACTIVE" && await countActiveAdmins() <= 1) return res.status(400).json({ error: "The final active ADMIN account cannot be deleted." });
+    if (existing.role === "MANAGER" && existing.status === "ACTIVE" && await countActiveManagers() <= 1) return res.status(400).json({ error: "The final active organisation manager cannot be deleted." });
     const user = await deleteUser(existing.id);
     recordActivity({ userId: req.user.sub, action: "USER_DEACTIVATED", entityType: "USER", entityId: user.id, description: `Deactivated user ${user.loginId}.` });
     return res.json({ user });

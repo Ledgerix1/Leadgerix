@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { normalizeOrganisationUsername, normalizeTenantLoginId, validateMyProfile } from "../supabase/functions/_shared/userProfile.js";
 
-test("every tenant role can validate the same permitted personal profile fields", () => {
+test("Leadgerix Admin and customer roles share the permitted personal profile fields", () => {
   for (const role of ["ADMIN", "MANAGER", "USER", "VIEWER"]) {
     const result = validateMyProfile({ name: "  Asha Patel ", phoneNumber: " +91 99999 00000 ", address: "  Pune  ", designation: "  Auditor  " });
     assert.deepEqual(result, {

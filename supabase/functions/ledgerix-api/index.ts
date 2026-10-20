@@ -63,7 +63,7 @@ const allowedOrigins = new Set([
 ]);
 
 const loginEmail = authEmailForLogin;
-const roles = ["ADMIN", "MANAGER", "USER", "VIEWER"] as const;
+const roles = ["MANAGER", "USER", "VIEWER"] as const;
 
 const organisationIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -278,7 +278,7 @@ async function sendOrganisationWelcomeEmail(
       "Attempted to send a secure primary-manager setup or recovery email.");
     return { organisation, manager };
   });
-  if (!context) return { status: "FAILED", deliveryError: "PLATFORM_ADMIN_REQUIRED" };
+  if (!context) return { status: "FAILED", deliveryError: "LEADGERIX_ADMIN_REQUIRED" };
   if ("error" in context) return {
     status: "FAILED",
     deliveryError: context.error,
@@ -369,7 +369,7 @@ async function sendAccountPasswordResetEmail(
       "Initiated a secure password recovery email.", { delivery: "RESEND", isPrimaryManager: Boolean(user.is_primary_manager) });
     return { organisation, user };
   });
-  if (!context) return { status: "FAILED", deliveryError: "PLATFORM_ADMIN_REQUIRED" };
+  if (!context) return { status: "FAILED", deliveryError: "LEADGERIX_ADMIN_REQUIRED" };
   if ("error" in context) return {
     status: "FAILED",
     deliveryError: context.error,
@@ -565,7 +565,7 @@ function failure(request: Request, status: number, error: string, details: Recor
 
 async function activeAccountUsage(tx: any) {
   const [counts] = await tx`
-    select count(*) filter (where status::text='ACTIVE' and role::text in ('ADMIN','MANAGER'))::integer as managers,
+    select count(*) filter (where status::text='ACTIVE' and role::text='MANAGER')::integer as managers,
       count(*) filter (where status::text='ACTIVE' and role::text='USER')::integer as users,
       count(*) filter (where status::text='ACTIVE' and role::text='VIEWER')::integer as viewers
     from users
@@ -719,7 +719,8 @@ function myProfileResponse(row: Record<string, any>, identity: Record<string, an
     id: isPlatformAdmin ? row.auth_user_id : row.id,
     name: row.name,
     loginId: isPlatformAdmin ? null : row.login_id,
-    role: isPlatformAdmin ? "PLATFORM_ADMIN" : row.role,
+    role: isPlatformAdmin ? "ADMIN" : row.role,
+    isLeadgerixAdmin: isPlatformAdmin,
     status: row.status ?? "ACTIVE",
     isPrimaryManager,
     canChangeLoginId: !isPlatformAdmin && !isPrimaryManager,
@@ -794,7 +795,7 @@ async function handleMyProfile(
     const validation = validateMyProfile(body);
     if (!validation.changes) return failure(request, 400, "Check the profile fields and try again.", { fieldErrors: validation.fieldErrors });
     if (isPlatformAdmin && validation.changes.loginId !== undefined) {
-      return failure(request, 400, "The platform administrator sign-in ID cannot be changed here.", { fieldErrors: { loginId: "This sign-in ID is managed by the platform authentication setup." } });
+      return failure(request, 400, "The Leadgerix Admin sign-in ID cannot be changed here.", { fieldErrors: { loginId: "This sign-in ID is managed by the Leadgerix authentication setup." } });
     }
     let authSnapshot: { loginId: string; name: string; slug: string } | null = null;
     try {
@@ -969,14 +970,14 @@ async function handleMyProfile(
 
 async function handlePlatformAdmin(request: Request, authUserId: string, url: URL, path: string) {
   const method = request.method;
-  if (!database) return failure(request, 503, "Platform administration is temporarily unavailable.");
+  if (!database) return failure(request, 503, "Leadgerix Admin services are temporarily unavailable.");
 
   if (path === "/me" && method === "GET") {
     const [admin] = await withPlatformAdmin(authUserId, async (tx) => await tx`
       select auth_user_id, name from platform.platform_admins where auth_user_id=${authUserId} and status='ACTIVE' limit 1
     `) ?? [];
-    if (!admin) return failure(request, 403, "Platform administrator access is required.");
-    return response(request, { user: { id: admin.auth_user_id, name: admin.name, loginId: "", role: "PLATFORM_ADMIN" } });
+    if (!admin) return failure(request, 403, "Leadgerix Admin access is required.");
+    return response(request, { user: { id: admin.auth_user_id, name: admin.name, loginId: "", role: "ADMIN", isLeadgerixAdmin: true } });
   }
 
   if (path === "/organisations" && method === "GET") {
@@ -1003,7 +1004,7 @@ async function handlePlatformAdmin(request: Request, authUserId: string, url: UR
             set_config('search_path', ${`pg_catalog, ${organisation.schema_name}, public`}, true)`;
           const [summary] = await tx`
             select count(*) FILTER (WHERE status::text='ACTIVE')::integer AS total,
-              count(*) FILTER (WHERE status::text='ACTIVE' AND role::text IN ('MANAGER','ADMIN'))::integer AS managers,
+              count(*) FILTER (WHERE status::text='ACTIVE' AND role::text='MANAGER')::integer AS managers,
               count(*) FILTER (WHERE status::text='ACTIVE' AND role::text='USER')::integer AS users,
               count(*) FILTER (WHERE status::text='ACTIVE' AND role::text='VIEWER')::integer AS viewers
             from users
@@ -1022,7 +1023,7 @@ async function handlePlatformAdmin(request: Request, authUserId: string, url: UR
         }
         return rows;
       });
-      if (!organisations) return failure(request, 403, "Platform administrator access is required.");
+      if (!organisations) return failure(request, 403, "Leadgerix Admin access is required.");
       for (const organisation of organisations) {
         if (organisation.logo_object_path) {
           const { data } = await supabaseAdmin!.storage.from("organisation-logos")
@@ -1091,7 +1092,7 @@ async function handlePlatformAdmin(request: Request, authUserId: string, url: UR
         const platformEvents = await tx`
           select a.id, a.created_at, a.action, a.entity_type, a.entity_id, a.description,
             a.actor_auth_user_id AS actor_id, coalesce(p.name, m.login_id, 'Former user') AS actor_name,
-            case when p.auth_user_id is not null then 'PLATFORM_ADMIN'
+            case when p.auth_user_id is not null then 'ADMIN'
               when m.auth_user_id is not null then 'ORGANISATION_MEMBER' else 'SYSTEM' end::text AS actor_role,
             a.organisation_id, o.name AS organisation_name,
             'PLATFORM'::text AS source
@@ -1115,7 +1116,7 @@ async function handlePlatformAdmin(request: Request, authUserId: string, url: UR
         const nextCursor = hasMore && last ? btoa(JSON.stringify({ createdAt: last.created_at, id: last.id })) : null;
         return { events: page, nextCursor };
       });
-      if (!events) return failure(request, 403, "Platform administrator access is required.");
+      if (!events) return failure(request, 403, "Leadgerix Admin access is required.");
       return response(request, events);
     } catch {
       return failure(request, 500, "Unable to load organisation activity.");
@@ -1199,7 +1200,7 @@ async function handlePlatformAdmin(request: Request, authUserId: string, url: UR
         if (!primary) return { noPrimaryManager: true };
         return { available: true, unchanged: claimed.slug === username };
       });
-      if (!result) return failure(request, 403, "Platform administrator access is required.");
+      if (!result) return failure(request, 403, "Leadgerix Admin access is required.");
       if (result.rateLimited) return failure(request, 429, "Too many organisation code checks. Please wait a minute and try again.", { retryAfterSeconds: 60 });
       if (result.notFound) return failure(request, 404, "Organisation not found.");
       if (result.invalidState || result.noPrimaryManager) return failure(request, 409, "The organisation is not ready for an organisation code check.");
@@ -1283,7 +1284,7 @@ async function handlePlatformAdmin(request: Request, authUserId: string, url: UR
         await recordPlatformAudit(tx, authUserId, created.id, "ORGANISATION_CREATED", "ORGANISATION", created.id, "Created organisation and started provisioning.", { slug: input.slug });
         return { row: created, idempotent: false };
       });
-      if (!result) return failure(request, 403, "Platform administrator access is required.");
+      if (!result) return failure(request, 403, "Leadgerix Admin access is required.");
       if (result.conflict) return failure(request, 409, "Organisation provisioning is already in progress.");
       organisation = result.row;
       if (result.idempotent) return response(request, { organisation: publicOrganisation(organisation), idempotent: true }, 200);
@@ -1300,7 +1301,7 @@ async function handlePlatformAdmin(request: Request, authUserId: string, url: UR
         await tx`update platform.organisations set schema_version=1, updated_at=now() where id=${organisation!.id}`;
         return true;
       });
-      if (!provisionResult) throw new Error("Platform administrator access is required.");
+      if (!provisionResult) throw new Error("Leadgerix Admin access is required.");
 
       const { data: authResult, error: authError } = await supabaseAdmin!.auth.admin.createUser({
         email: loginEmail(input.managerLoginId, input.slug),
@@ -1381,14 +1382,14 @@ async function handlePlatformAdmin(request: Request, authUserId: string, url: UR
       const events = await withPlatformAdmin(authUserId, async (tx) => await tx`
         select a.id, a.organisation_id, a.action, a.entity_type, a.entity_id,
           a.description, a.metadata, a.created_at, a.actor_auth_user_id,
-          coalesce(p.name, 'Former platform administrator') as actor_name
+          coalesce(p.name, 'Former Leadgerix Admin') as actor_name
         from platform.audit_logs a
         left join platform.platform_admins p on p.auth_user_id=a.actor_auth_user_id
         where a.organisation_id=${organisationId}
         order by a.created_at desc, a.id desc
         limit 100
       `);
-      if (!events) return failure(request, 403, "Platform administrator access is required.");
+      if (!events) return failure(request, 403, "Leadgerix Admin access is required.");
       return response(request, { events: events.map((event: Record<string, any>) => {
         const rawMetadata = event.metadata && typeof event.metadata === "object" ? event.metadata : {};
         return {
@@ -1490,7 +1491,7 @@ async function handlePlatformAdmin(request: Request, authUserId: string, url: UR
           });
         return { organisation: updated };
       });
-      if (!result) return failure(request, 403, "Platform administrator access is required.");
+      if (!result) return failure(request, 403, "Leadgerix Admin access is required.");
       if (result.missing) return failure(request, 404, "Organisation not found.");
       if (result.confirmationMismatch) return failure(request, 400, "The confirmation text does not match the organisation's legal name.", {
         fieldErrors: { confirmationName: "Enter the exact legal name shown above." },
@@ -1522,7 +1523,7 @@ async function handlePlatformAdmin(request: Request, authUserId: string, url: UR
             "ORGANISATION", organisationId, "Removed the organisation profile picture.");
           return { oldPath: current.logo_object_path, changed: true };
         });
-        if (!result) return failure(request, 403, "Platform administrator access is required.");
+        if (!result) return failure(request, 403, "Leadgerix Admin access is required.");
         if (result.missing) return failure(request, 404, "Organisation not found.");
         if (result.oldPath?.startsWith(`${organisationId}/`)) {
           await supabaseAdmin.storage.from("organisation-logos").remove([result.oldPath]);
@@ -1540,7 +1541,7 @@ async function handlePlatformAdmin(request: Request, authUserId: string, url: UR
     const image = inspectOrganisationLogo(bytes, request.headers.get("Content-Type"));
     if (!image.valid) return failure(request, 400, image.error);
     const adminStillActive = await withPlatformAdmin(authUserId, async () => true);
-    if (!adminStillActive) return failure(request, 403, "Platform administrator access is required.");
+    if (!adminStillActive) return failure(request, 403, "Leadgerix Admin access is required.");
     const digestBytes = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
     const digest = [...digestBytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
     const objectPath = `${organisationId}/${crypto.randomUUID()}.${image.extension}`;
@@ -1564,7 +1565,7 @@ async function handlePlatformAdmin(request: Request, authUserId: string, url: UR
       });
       if (!result) {
         await supabaseAdmin.storage.from("organisation-logos").remove([objectPath]);
-        return failure(request, 403, "Platform administrator access is required.");
+        return failure(request, 403, "Leadgerix Admin access is required.");
       }
       if (result.unchanged || result.missing) {
         await supabaseAdmin.storage.from("organisation-logos").remove([objectPath]);
@@ -1625,7 +1626,7 @@ async function handlePlatformAdmin(request: Request, authUserId: string, url: UR
         updated.primary_manager_login_id = manager.login_id;
         return { organisation: updated, manager, unchanged: false };
       });
-      if (!result) return failure(request, 403, "Platform administrator access is required.");
+      if (!result) return failure(request, 403, "Leadgerix Admin access is required.");
       if (result.notFound) return failure(request, 404, "Organisation not found.");
       if (result.invalidState) return failure(request, 409, "Only an active, provisioned organisation can change its code.");
       if (result.noPrimaryManager) return failure(request, 409, "Assign an active primary manager before changing the organisation code.");
@@ -1648,7 +1649,7 @@ async function handlePlatformAdmin(request: Request, authUserId: string, url: UR
     if (!organisationIdPattern.test(organisationId)) return failure(request, 400, "Invalid organisation ID.");
     try {
       const result = await sendOrganisationWelcomeEmail(authUserId, organisationId);
-      if (result.deliveryError === "PLATFORM_ADMIN_REQUIRED") return failure(request, 403, "Platform administrator access is required.");
+      if (result.deliveryError === "LEADGERIX_ADMIN_REQUIRED") return failure(request, 403, "Leadgerix Admin access is required.");
       if (result.deliveryError === "NOT_FOUND") return failure(request, 404, "Organisation not found.");
       if (result.deliveryError === "RATE_LIMITED") {
         return response(request, { error: "Please wait before sending another access email.", retryAfterSeconds: result.retryAfterSeconds }, 429);
@@ -1684,7 +1685,7 @@ async function handlePlatformAdmin(request: Request, authUserId: string, url: UR
           u.login_id, m.auth_user_id from users u join platform.organisation_memberships m
           on m.organisation_id=${organisationId} and m.user_id=u.id
           where u.id=${userId} limit 1`;
-        if (!target || target.status !== "ACTIVE" || !["ADMIN", "MANAGER"].includes(target.role)) return { invalid: true };
+        if (!target || target.status !== "ACTIVE" || target.role !== "MANAGER") return { invalid: true };
         if (!isValidLoginId(target.login_id)) return { invalidLoginId: true };
         const [current] = await tx`select user_id from platform.organisation_memberships
           where organisation_id=${organisationId} and is_primary_manager limit 1`;
@@ -1696,13 +1697,13 @@ async function handlePlatformAdmin(request: Request, authUserId: string, url: UR
         await tx`update platform.organisation_memberships set is_primary_manager=true
           where organisation_id=${organisationId} and user_id=${target.id}`;
         await recordPlatformAudit(tx, authUserId, organisationId, "PRIMARY_MANAGER_TRANSFERRED", "USER", target.id,
-          "Platform administrator assigned the primary manager while preserving the organisation code and account login IDs.",
+          "Leadgerix Admin assigned the primary manager while preserving the organisation code and account login IDs.",
           { previousUserId: current?.user_id ?? null, userId: target.id, organisationCode: org.slug, loginId: target.login_id });
         return { manager: target, unchanged: false };
       });
       if (!result) return failure(request, 404, "Organisation not found.");
       if (result.inactive) return failure(request, 409, "Only an active, provisioned organisation can transfer its primary manager.");
-      if (result.invalid) return failure(request, 400, "Choose an active MANAGER or ADMIN account in this organisation.");
+      if (result.invalid) return failure(request, 400, "Choose an active MANAGER account in this organisation.");
       if (result.invalidLoginId) return failure(request, 400, "The selected manager's login ID is invalid.");
       return response(request, {
         user: { id: result.manager.id, name: result.manager.name, role: result.manager.role },
@@ -1924,7 +1925,7 @@ async function handlePlatformAdmin(request: Request, authUserId: string, url: UR
     if (!organisationIdPattern.test(resetMatch[1]) || !organisationIdPattern.test(resetMatch[2])) return failure(request, 400, "Invalid account identifier.");
     try {
       const result = await sendAccountPasswordResetEmail(authUserId, resetMatch[1], resetMatch[2]);
-      if (result.deliveryError === "PLATFORM_ADMIN_REQUIRED") return failure(request, 403, "Platform administrator access is required.");
+      if (result.deliveryError === "LEADGERIX_ADMIN_REQUIRED") return failure(request, 403, "Leadgerix Admin access is required.");
       if (result.deliveryError === "NOT_FOUND") return failure(request, 404, "Organisation not found.");
       if (result.deliveryError === "USER_NOT_FOUND") return failure(request, 404, "User not found or not linked to authentication.");
       if (result.deliveryError === "USER_INACTIVE" || result.deliveryError === "NOT_READY") return failure(request, 409, "Only active accounts in a provisioned organisation can receive a recovery email.");
@@ -1971,20 +1972,20 @@ async function handlePlatformAdmin(request: Request, authUserId: string, url: UR
         if (lockedOrg.status !== "ACTIVE" || lockedOrg.provisioning_status !== "ACTIVE") {
           return { error: { status: 409, message: "This organisation is not active for account changes." } };
         }
-        if (target.role === "ADMIN" && target.status === "ACTIVE" && (nextRole !== "ADMIN" || nextStatus !== "ACTIVE")) {
-          const [activeAdmins] = await tx`select count(*)::integer as count from users where role='ADMIN' and status='ACTIVE' and auth_user_id is not null`;
-          if ((activeAdmins?.count ?? 0) <= 1) return { error: { status: 400, message: "The final active organisation administrator must remain active." } };
+        if (target.role === "MANAGER" && target.status === "ACTIVE" && (nextRole !== "MANAGER" || nextStatus !== "ACTIVE")) {
+          const [activeManagers] = await tx`select count(*)::integer as count from users where role='MANAGER' and status='ACTIVE' and auth_user_id is not null`;
+          if ((activeManagers?.count ?? 0) <= 1) return { error: { status: 400, message: "The final active organisation manager must remain active." } };
         }
         const seatChange = (target.status !== "ACTIVE" && nextStatus === "ACTIVE") ||
           (target.status === "ACTIVE" && nextStatus === "ACTIVE" && nextRole !== target.role);
         if (seatChange) {
           const usage = await activeAccountUsage(tx);
           if (target.status === "ACTIVE") {
-            const previousCategory = target.role === "ADMIN" || target.role === "MANAGER" ? "managers" : target.role === "USER" ? "users" : "viewers";
+            const previousCategory = target.role === "MANAGER" ? "managers" : target.role === "USER" ? "users" : "viewers";
             usage[previousCategory] = Math.max(0, usage[previousCategory] - 1);
           }
           if (nextStatus === "ACTIVE") {
-            const nextCategory = nextRole === "ADMIN" || nextRole === "MANAGER" ? "managers" : nextRole === "USER" ? "users" : "viewers";
+            const nextCategory = nextRole === "MANAGER" ? "managers" : nextRole === "USER" ? "users" : "viewers";
             usage[nextCategory] += 1;
           }
           const capacity = assessProspectiveUsage({ planId: lockedOrg.subscription_plan_id, customEntitlements: lockedOrg.subscription_entitlements ?? undefined, subscriptionStatus: lockedOrg.subscription_status, usage });
@@ -2005,7 +2006,7 @@ async function handlePlatformAdmin(request: Request, authUserId: string, url: UR
         await recordPlatformAudit(tx, authUserId, org.id, action, "USER", user.id, "Updated organisation account.", { role: nextRole, status: nextStatus });
         return { user };
       });
-      if (!result) return failure(request, 403, "Platform administrator access is required.");
+      if (!result) return failure(request, 403, "Leadgerix Admin access is required.");
       if (result.error) return failure(request, result.error.status, result.error.message);
       if (result.denied) return subscriptionFailure(request, result.denied);
       return response(request, { user: publicUser(result.user) });
@@ -2020,7 +2021,7 @@ async function handlePlatformAdmin(request: Request, authUserId: string, url: UR
     }
   }
 
-  return failure(request, 404, "Platform administration route not found.");
+  return failure(request, 404, "Leadgerix Admin route not found.");
 }
 
 async function handleTenantApi(
@@ -2033,7 +2034,7 @@ async function handleTenantApi(
   if (!database) return failure(request, 503, "Tenant database connection is not configured.");
   const { actor, organisation, membership } = identity;
   const rolePermissions = tenantRolePermissions(actor.role);
-  const isAdmin = rolePermissions.manageCatalog && rolePermissions.manageAccounts;
+  const canManageTenant = rolePermissions.manageCatalog && rolePermissions.manageAccounts;
   const canCount = rolePermissions.createOrEditCounts;
   const method = request.method;
   const tenant = (callback: (tx: any) => Promise<unknown>) =>
@@ -2350,10 +2351,10 @@ async function handleTenantApi(
     const loginId = body.loginId === undefined ? target.login_id : typeof body.loginId === "string" ? body.loginId.trim().toLowerCase() : "";
     const nextRole = String(body.role ?? target.role);
     const nextStatus = String(body.status ?? target.status);
-    const roleAllowed = (["MANAGER", "USER", "VIEWER"].includes(nextRole) || (target.role === "ADMIN" && nextRole === "ADMIN")) &&
+    const roleAllowed = roles.includes(nextRole as typeof roles[number]) &&
       canManageOrganisationAccountTarget(membership, actor.role, target, nextRole);
     if (!name || name.length > 120 || !isValidLoginId(loginId) || !roleAllowed || !["ACTIVE", "INACTIVE"].includes(nextStatus)) return failure(request, 400, "Check the account name, login ID, role, and status.");
-    if (!membership.is_primary_manager && (target.role === "ADMIN" || nextRole === "MANAGER")) return failure(request, 403, "Only the primary manager may change manager accounts or roles.");
+    if (!membership.is_primary_manager && (target.role === "MANAGER" || nextRole === "MANAGER")) return failure(request, 403, "Only the primary manager may change manager accounts or roles.");
     let authRevert: Record<string, any> | null = null;
     try {
       const result = await tenant(async (tx) => {
@@ -2372,12 +2373,12 @@ async function handleTenantApi(
         const lockedStatus = String(body.status ?? lockedTarget.status);
         const lockedName = body.name === undefined ? lockedTarget.name : typeof body.name === "string" ? body.name.trim() : "";
         const lockedLoginId = body.loginId === undefined ? lockedTarget.login_id : typeof body.loginId === "string" ? body.loginId.trim().toLowerCase() : "";
-        const lockedRoleAllowed = (["MANAGER", "USER", "VIEWER"].includes(lockedRole) || (lockedTarget.role === "ADMIN" && lockedRole === "ADMIN")) &&
+        const lockedRoleAllowed = roles.includes(lockedRole as typeof roles[number]) &&
           canManageOrganisationAccountTarget(membership, actor.role, lockedTarget, lockedRole);
         if (!lockedName || lockedName.length > 120 || !isValidLoginId(lockedLoginId) || !lockedRoleAllowed || !["ACTIVE", "INACTIVE"].includes(lockedStatus)) {
           return { error: { status: 400, message: "Check the account name, login ID, role, and status." } };
         }
-        if (!membership.is_primary_manager && (lockedTarget.role === "ADMIN" || lockedRole === "MANAGER")) {
+        if (!membership.is_primary_manager && (lockedTarget.role === "MANAGER" || lockedRole === "MANAGER")) {
           return { error: { status: 403, message: "Only the primary manager may change manager accounts or roles." } };
         }
         const seatChange = (lockedTarget.status !== "ACTIVE" && lockedStatus === "ACTIVE") ||
@@ -2385,11 +2386,11 @@ async function handleTenantApi(
         if (seatChange) {
           const usage = await activeAccountUsage(tx);
           if (lockedTarget.status === "ACTIVE") {
-            const previousCategory = lockedTarget.role === "ADMIN" || lockedTarget.role === "MANAGER" ? "managers" : lockedTarget.role === "USER" ? "users" : "viewers";
+            const previousCategory = lockedTarget.role === "MANAGER" ? "managers" : lockedTarget.role === "USER" ? "users" : "viewers";
             usage[previousCategory] = Math.max(0, usage[previousCategory] - 1);
           }
           if (lockedStatus === "ACTIVE") {
-            const nextCategory = lockedRole === "ADMIN" || lockedRole === "MANAGER" ? "managers" : lockedRole === "USER" ? "users" : "viewers";
+            const nextCategory = lockedRole === "MANAGER" ? "managers" : lockedRole === "USER" ? "users" : "viewers";
             usage[nextCategory] += 1;
           }
           const assessment = assessProspectiveUsage({
@@ -2467,7 +2468,7 @@ async function handleTenantApi(
   }
 
   if (path === "/parts" && method === "POST") {
-    if (!isAdmin) return failure(request, 403, "Administrator access is required.");
+    if (!canManageTenant) return failure(request, 403, "Organisation manager access is required.");
     const body = await readJsonObject(request, 20_000);
     if (!body) return failure(request, 400, "Invalid part details.");
     const partNumber = String(body.partNumber ?? "").trim().toUpperCase();
@@ -2492,7 +2493,7 @@ async function handleTenantApi(
 
   const partMatch = path.match(/^\/parts\/([0-9a-f-]+)$/i);
   if (partMatch && method === "PATCH") {
-    if (!isAdmin) return failure(request, 403, "Administrator access is required.");
+    if (!canManageTenant) return failure(request, 403, "Organisation manager access is required.");
     const body = await readJsonObject(request, 4_000);
     if (!body) return failure(request, 400, "Invalid part update.");
     const updates: { description?: string; unit_price?: number } = {};
@@ -2519,7 +2520,7 @@ async function handleTenantApi(
     }
   }
   if (partMatch && method === "DELETE") {
-    if (!isAdmin) return failure(request, 403, "Administrator access is required.");
+    if (!canManageTenant) return failure(request, 403, "Organisation manager access is required.");
     const count = await tenant(async (tx) => {
       const result = await tx`update parts set status='INACTIVE' where id=${partMatch[1]} returning id`;
       if (result.length) await log(tx, "PART_DEACTIVATED", "PART", partMatch[1], "Deactivated part.");
@@ -2529,7 +2530,7 @@ async function handleTenantApi(
   }
 
   if (path === "/parts/import" && method === "POST") {
-    if (!isAdmin) return failure(request, 403, "Administrator access is required.");
+    if (!canManageTenant) return failure(request, 403, "Organisation manager access is required.");
     const body = await readJsonObject(request, 4_000_000);
     if (!Array.isArray(body?.parts) || body.parts.length > 5_000) return failure(request, 400, "Invalid part import.");
     const rows = body.parts.map((part: Record<string, unknown>) => ({
@@ -2607,7 +2608,7 @@ async function handleTenantApi(
     }
   }
   if (recordMatch && method === "DELETE") {
-    if (!isAdmin) return failure(request, 403, "Administrator access is required.");
+    if (!canManageTenant) return failure(request, 403, "Organisation manager access is required.");
     const count = await tenant(async (tx) => {
       const result = await tx`delete from counting_records where id=${recordMatch[1]} returning id`;
       if (result.length) await log(tx, "COUNT_DELETED", "COUNTING_RECORD", recordMatch[1], "Deleted counting entry.");
@@ -2617,7 +2618,7 @@ async function handleTenantApi(
   }
 
   if (path === "/backup/restore" && method === "POST") {
-    if (!isAdmin) return failure(request, 403, "Administrator access is required.");
+    if (!canManageTenant) return failure(request, 403, "Organisation manager access is required.");
     const body = await readJsonObject(request, 8_000_000);
     if (!Array.isArray(body?.parts) || !Array.isArray(body?.records) || body.parts.length > 20_000 || body.records.length > 100_000) return failure(request, 400, "Invalid Leadgerix backup.");
     if (body.parts.some((part: Record<string, unknown>) => typeof part.partNumber !== "string" || !part.partNumber.trim() || typeof part.description !== "string" || !part.description.trim() || !Number.isFinite(Number(part.price ?? 0)) || Number(part.price ?? 0) < 0) ||
@@ -2664,7 +2665,7 @@ async function handleTenantApi(
   }
 
   if (path === "/users" && method === "GET") {
-    if (!isAdmin) return failure(request, 403, "Administrator access is required.");
+    if (!canManageTenant) return failure(request, 403, "Organisation manager access is required.");
     const search = (url.searchParams.get("search") ?? "").trim().slice(0, 120);
     const role = url.searchParams.get("role") ?? "";
     const status = url.searchParams.get("status") ?? "";
@@ -2681,7 +2682,7 @@ async function handleTenantApi(
     }
   }
   if (path === "/users" && method === "POST") {
-    if (!isAdmin) return failure(request, 403, "Administrator access is required.");
+    if (!canManageTenant) return failure(request, 403, "Organisation manager access is required.");
     const body = await readJsonObject(request, 8_000);
     const loginId = typeof body?.loginId === "string" ? body.loginId.trim().toLowerCase() : "";
     const name = typeof body?.name === "string" ? body.name.trim() : "";
@@ -2731,7 +2732,7 @@ async function handleTenantApi(
 
   const userMatch = path.match(/^\/users\/([0-9a-f-]{36})$/i);
   if (userMatch && method === "PATCH") {
-    if (!isAdmin) return failure(request, 403, "Administrator access is required.");
+    if (!canManageTenant) return failure(request, 403, "Organisation manager access is required.");
     const body = await readJsonObject(request, 8_000);
     if (!body) return failure(request, 400, "Invalid user update.");
     let authRevert: Record<string, any> | null = null;
@@ -2750,10 +2751,10 @@ async function handleTenantApi(
         const nextRole = String(body.role ?? target.role);
         const nextStatus = String(body.status ?? target.status);
         if (!roles.includes(nextRole as typeof roles[number]) || !["ACTIVE", "INACTIVE"].includes(nextStatus)) return { error: { status: 400, message: "Invalid role or status." } };
-        if (target.auth_user_id === authUserId && (nextRole !== "ADMIN" || nextStatus !== "ACTIVE")) return { error: { status: 400, message: "You cannot disable or remove your own administrator access." } };
-        if (target.role === "ADMIN" && target.status === "ACTIVE" && (nextRole !== "ADMIN" || nextStatus !== "ACTIVE")) {
-          const [count] = await tx`select count(*)::integer as count from users where role='ADMIN' and status='ACTIVE' and auth_user_id is not null`;
-          if (count.count <= 1) return { error: { status: 400, message: "The final active administrator account must remain active." } };
+        if (target.auth_user_id === authUserId && (nextRole !== "MANAGER" || nextStatus !== "ACTIVE")) return { error: { status: 400, message: "You cannot disable or remove your own manager access." } };
+        if (target.role === "MANAGER" && target.status === "ACTIVE" && (nextRole !== "MANAGER" || nextStatus !== "ACTIVE")) {
+          const [count] = await tx`select count(*)::integer as count from users where role='MANAGER' and status='ACTIVE' and auth_user_id is not null`;
+          if (count.count <= 1) return { error: { status: 400, message: "The final active organisation manager must remain active." } };
         }
         const loginId = body.loginId === undefined ? target.login_id : String(body.loginId).trim().toLowerCase();
         const name = body.name === undefined ? target.name : String(body.name).trim();
@@ -2764,11 +2765,11 @@ async function handleTenantApi(
         if (seatChange) {
           const usage = await activeAccountUsage(tx);
           if (target.status === "ACTIVE") {
-            const previousCategory = target.role === "ADMIN" || target.role === "MANAGER" ? "managers" : target.role === "USER" ? "users" : "viewers";
+            const previousCategory = target.role === "MANAGER" ? "managers" : target.role === "USER" ? "users" : "viewers";
             usage[previousCategory] = Math.max(0, usage[previousCategory] - 1);
           }
           if (nextStatus === "ACTIVE") {
-            const nextCategory = nextRole === "ADMIN" || nextRole === "MANAGER" ? "managers" : nextRole === "USER" ? "users" : "viewers";
+            const nextCategory = nextRole === "MANAGER" ? "managers" : nextRole === "USER" ? "users" : "viewers";
             usage[nextCategory] += 1;
           }
           const capacity = assessProspectiveUsage({ planId: lockedOrg.subscription_plan_id, customEntitlements: lockedOrg.subscription_entitlements ?? undefined, subscriptionStatus: lockedOrg.subscription_status, usage });
@@ -2801,7 +2802,7 @@ async function handleTenantApi(
     }
   }
   if (userMatch && method === "DELETE") {
-    if (!isAdmin) return failure(request, 403, "Administrator access is required.");
+    if (!canManageTenant) return failure(request, 403, "Organisation manager access is required.");
     const target = await tenant(async (tx) => {
       const [user] = await tx`select u.id,u.auth_user_id,u.role,u.status,u.login_id,m.is_primary_manager
         from users u left join platform.organisation_memberships m
@@ -2811,9 +2812,9 @@ async function handleTenantApi(
     if (!target) return failure(request, 404, "User not found.");
     if (target.is_primary_manager) return failure(request, 400, "The primary manager is protected from organisation-level deletion or deactivation.");
     if (target.auth_user_id === authUserId) return failure(request, 400, "You cannot deactivate your own account.");
-    if (target.role === "ADMIN" && target.status === "ACTIVE") {
-      const [count] = await tenant(async (tx) => await tx`select count(*)::integer as count from users where role='ADMIN' and status='ACTIVE' and auth_user_id is not null`);
-      if (count.count <= 1) return failure(request, 400, "The final active administrator account cannot be deactivated.");
+    if (target.role === "MANAGER" && target.status === "ACTIVE") {
+      const [count] = await tenant(async (tx) => await tx`select count(*)::integer as count from users where role='MANAGER' and status='ACTIVE' and auth_user_id is not null`);
+      if (count.count <= 1) return failure(request, 400, "The final active organisation manager cannot be deactivated.");
     }
     const authUpdate = await supabaseAdmin!.auth.admin.updateUserById(target.auth_user_id, { ban_duration: "876000h" });
     if (authUpdate.error) return failure(request, 400, "Unable to deactivate authentication account.");
@@ -2978,7 +2979,7 @@ async function main(request: Request) {
     return await handleMyProfile(request, authResult.user.id, identity, path);
   }
   if (["/organisations/code-availability", "/organisations/username-availability"].includes(path) && !identity?.platformAdmin) {
-    return failure(request, 403, "Platform administrator access is required.");
+    return failure(request, 403, "Leadgerix Admin access is required.");
   }
   if (identity?.platformAdmin) {
     if (path.startsWith("/notifications")) return await handleNotificationApi(request, authResult.user.id, identity, path);
@@ -3025,16 +3026,16 @@ async function main(request: Request) {
   }
 
   const method = request.method;
-  const admin = actor.role === "ADMIN";
-  const canCount = ["ADMIN", "MANAGER", "USER"].includes(actor.role);
+  const isManager = actor.role === "MANAGER";
+  const canCount = ["MANAGER", "USER"].includes(actor.role);
   const canEditRecords = canCount;
 
   if (path === "/public-requests" || path.startsWith("/public-requests/")) {
-    return failure(request, 403, "Platform administrator access is required.");
+    return failure(request, 403, "Leadgerix Admin access is required.");
   }
 
   if (path === "/public-requests") {
-    if (!admin) return failure(request, 403, "Administrator access is required.");
+    if (!isManager) return failure(request, 403, "Organisation manager access is required.");
     if (method !== "GET") return failure(request, 405, "Method not allowed.");
     const requestGroups: Record<string, string[]> = {
       "complaints-feedback": ["complaint", "feedback"],
@@ -3058,7 +3059,7 @@ async function main(request: Request) {
 
   const publicRequestMatch = path.match(/^\/public-requests\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i);
   if (publicRequestMatch) {
-    if (!admin) return failure(request, 403, "Administrator access is required.");
+    if (!isManager) return failure(request, 403, "Organisation manager access is required.");
     if (method === "GET") {
       const { data, error } = await supabaseAdmin
         .from("public_requests")
@@ -3143,7 +3144,7 @@ async function main(request: Request) {
   }
 
   if (path === "/parts" && method === "POST") {
-    if (!admin) return failure(request, 403, "Administrator access is required.");
+    if (!isManager) return failure(request, 403, "Organisation manager access is required.");
     const body = await request.json();
     const partNumber = String(body.partNumber ?? "").trim().toUpperCase();
     const description = String(body.description ?? "").trim();
@@ -3162,7 +3163,7 @@ async function main(request: Request) {
 
   const partMatch = path.match(/^\/parts\/([0-9a-f-]+)$/i);
   if (partMatch && method === "PATCH") {
-    if (!admin) return failure(request, 403, "Administrator access is required.");
+    if (!isManager) return failure(request, 403, "Organisation manager access is required.");
     const body = await request.json();
     const updates: Record<string, unknown> = {};
     if (body.description !== undefined) {
@@ -3181,7 +3182,7 @@ async function main(request: Request) {
     return response(request, { ok: true });
   }
   if (partMatch && method === "DELETE") {
-    if (!admin) return failure(request, 403, "Administrator access is required.");
+    if (!isManager) return failure(request, 403, "Organisation manager access is required.");
     const { error } = await supabaseAdmin
       .from("parts")
       .update({ status: "INACTIVE" })
@@ -3190,7 +3191,7 @@ async function main(request: Request) {
     return response(request, { ok: true });
   }
   if (path === "/parts/import" && method === "POST") {
-    if (!admin) return failure(request, 403, "Administrator access is required.");
+    if (!isManager) return failure(request, 403, "Organisation manager access is required.");
     const body = await request.json();
     if (!Array.isArray(body.parts) || body.parts.length > 5000) return failure(request, 400, "Invalid part import.");
     const rows = body.parts.map((part: Record<string, unknown>) => ({
@@ -3279,14 +3280,14 @@ async function main(request: Request) {
     return response(request, { ok: true });
   }
   if (recordMatch && method === "DELETE") {
-    if (!admin) return failure(request, 403, "Administrator access is required.");
+    if (!isManager) return failure(request, 403, "Organisation manager access is required.");
     const { error } = await supabaseAdmin.from("counting_records").delete().eq("id", recordMatch[1]);
     if (error) return failure(request, 400, "Unable to delete counting entry.");
     return response(request, { ok: true });
   }
 
   if (path === "/backup/restore" && method === "POST") {
-    if (!admin) return failure(request, 403, "Administrator access is required.");
+    if (!isManager) return failure(request, 403, "Organisation manager access is required.");
     const body = await request.json();
     if (!Array.isArray(body.parts) || !Array.isArray(body.records)) return failure(request, 400, "Invalid Leadgerix backup.");
     if (
@@ -3324,7 +3325,7 @@ async function main(request: Request) {
   }
 
   if (path === "/users" && method === "GET") {
-    if (!admin) return failure(request, 403, "Administrator access is required.");
+    if (!isManager) return failure(request, 403, "Organisation manager access is required.");
     let query = supabaseAdmin
       .from("users")
       .select("id, auth_user_id, name, login_id, role, status, created_at, updated_at")
@@ -3344,7 +3345,7 @@ async function main(request: Request) {
     return response(request, { users: data.map(publicUser) });
   }
   if (path === "/users" && method === "POST") {
-    if (!admin) return failure(request, 403, "Administrator access is required.");
+    if (!isManager) return failure(request, 403, "Organisation manager access is required.");
     const body = await request.json();
     const loginId = String(body.loginId ?? "").trim().toLowerCase();
     const name = String(body.name ?? "").trim();
@@ -3381,7 +3382,7 @@ async function main(request: Request) {
 
   const userMatch = path.match(/^\/users\/([0-9a-f-]+)$/i);
   if (userMatch && method === "PATCH") {
-    if (!admin) return failure(request, 403, "Administrator access is required.");
+    if (!isManager) return failure(request, 403, "Organisation manager access is required.");
     const body = await request.json();
     const { data: target, error: targetError } = await supabaseAdmin
       .from("users")
@@ -3394,18 +3395,18 @@ async function main(request: Request) {
     if (!roles.includes(nextRole) || !["ACTIVE", "INACTIVE"].includes(nextStatus)) {
       return failure(request, 400, "Invalid role or status.");
     }
-    if (target.auth_user_id === authResult.user.id && (nextRole !== "ADMIN" || nextStatus !== "ACTIVE")) {
-      return failure(request, 400, "You cannot disable or remove your own ADMIN access.");
+    if (target.auth_user_id === authResult.user.id && (nextRole !== "MANAGER" || nextStatus !== "ACTIVE")) {
+      return failure(request, 400, "You cannot disable or remove your own manager access.");
     }
-    if (target.role === "ADMIN" && target.status === "ACTIVE" && (nextRole !== "ADMIN" || nextStatus !== "ACTIVE")) {
+    if (target.role === "MANAGER" && target.status === "ACTIVE" && (nextRole !== "MANAGER" || nextStatus !== "ACTIVE")) {
       const { count, error } = await supabaseAdmin
         .from("users")
         .select("id", { count: "exact", head: true })
-        .eq("role", "ADMIN")
+        .eq("role", "MANAGER")
         .eq("status", "ACTIVE")
         .not("auth_user_id", "is", null);
-      if (error) return failure(request, 500, "Unable to verify active administrator accounts.");
-      if ((count ?? 0) <= 1) return failure(request, 400, "The final active ADMIN account must remain active.");
+      if (error) return failure(request, 500, "Unable to verify active organisation managers.");
+      if ((count ?? 0) <= 1) return failure(request, 400, "The final active organisation manager must remain active.");
     }
     const updates: Record<string, unknown> = { role: nextRole, status: nextStatus };
     if (body.name !== undefined) {
@@ -3440,7 +3441,7 @@ async function main(request: Request) {
     return response(request, { user: publicUser(data) });
   }
   if (userMatch && method === "DELETE") {
-    if (!admin) return failure(request, 403, "Administrator access is required.");
+    if (!isManager) return failure(request, 403, "Organisation manager access is required.");
     const { data: target, error } = await supabaseAdmin
       .from("users")
       .select("id, auth_user_id, role, status")
@@ -3448,15 +3449,15 @@ async function main(request: Request) {
       .maybeSingle();
     if (error || !target) return failure(request, 404, "User not found.");
     if (target.auth_user_id === authResult.user.id) return failure(request, 400, "You cannot deactivate your own account.");
-    if (target.role === "ADMIN" && target.status === "ACTIVE") {
+    if (target.role === "MANAGER" && target.status === "ACTIVE") {
       const { count, error: countError } = await supabaseAdmin
         .from("users")
         .select("id", { count: "exact", head: true })
-        .eq("role", "ADMIN")
+        .eq("role", "MANAGER")
         .eq("status", "ACTIVE")
         .not("auth_user_id", "is", null);
-      if (countError) return failure(request, 500, "Unable to verify active administrator accounts.");
-      if ((count ?? 0) <= 1) return failure(request, 400, "The final active ADMIN account cannot be deactivated.");
+      if (countError) return failure(request, 500, "Unable to verify active organisation managers.");
+      if ((count ?? 0) <= 1) return failure(request, 400, "The final active organisation manager cannot be deactivated.");
     }
     const { error: updateError } = await supabaseAdmin
       .from("users")

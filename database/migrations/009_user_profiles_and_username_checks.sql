@@ -1,5 +1,5 @@
 -- Personal profile fields and private profile-picture storage for every account.
--- Username checks are rate-limited per authenticated platform administrator.
+-- Username checks are rate-limited per authenticated Leadgerix Admin.
 
 ALTER TABLE platform.platform_admins
   ADD COLUMN IF NOT EXISTS phone_number TEXT,

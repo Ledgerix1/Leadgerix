@@ -7,8 +7,7 @@ const MAX_PICTURE_BYTES = 2 * 1024 * 1024;
 const ALLOWED_PICTURE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 
 const ROLE_LABELS = {
-  PLATFORM_ADMIN: "Leadgerix platform administrator",
-  ADMIN: "Organisation administrator",
+  ADMIN: "Leadgerix Admin",
   MANAGER: "Organisation manager",
   USER: "Regular user",
   VIEWER: "Viewer",
