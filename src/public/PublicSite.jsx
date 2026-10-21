@@ -11,6 +11,7 @@ import { PLAN_CONFIG, SUBSCRIPTION_PLANS } from "../config/plans.js";
 import { calculateTotal, createCheckoutSummary, formatINR, resolveTier, validateCustomQuantities } from "../utils/pricing.js";
 import { submitPublicRequest } from "../services/publicRequests.js";
 import BrandLogo from "../components/BrandLogo.jsx";
+import PublicRequestHistory from "../components/PublicRequestHistory.jsx";
 import { roleDashboardPath } from "../routing.js";
 
 const A = ({ to, onNavigate, children, className = "", ...props }) => (
@@ -209,16 +210,18 @@ function ContactCards() {
 function ContactPage({ onNavigate, session, type = "contact" }) {
   const activeType = type;
   const info = requestDefinitions[activeType] ?? requestDefinitions.contact;
+  const [historyRefreshKey, setHistoryRefreshKey] = useState(0);
   return <main className="public-page public-contact-page">
     <div className="public-container public-page-hero"><span className="public-eyebrow">Contact Leadgerix</span><h1>{activeType === "contact" ? "Let’s discuss your spare parts audit workflow." : info.title}</h1><p>{info.intro}</p></div>
     <div className="public-container public-contact-layout"><div className="public-contact-aside"><h2>Start a conversation</h2><p>Discuss the current stock-count process, Leadgerix product capabilities, a demo, or subscription requirements.</p><ContactCards /><div className="public-contact-prompt"><span><MessageSquare size={18} /></span><div><strong>Planning a demo?</strong><p>Share your team size and current audit approach so the conversation can focus on your workflow.</p></div></div></div>
-      <RequestForm type="contact" definition={requestDefinitions.contact} prefill={session?.name ? { name: session.name } : {}} />
+      <RequestForm type="contact" definition={requestDefinitions.contact} prefill={session?.name ? { name: session.name } : {}} onSubmitted={() => setHistoryRefreshKey((key) => key + 1)} />
     </div>
     <div className="public-container public-contact-bottom"><span>Looking at plan options?</span><ButtonLink to="/subscriptions" onNavigate={onNavigate} variant="outline">Explore subscription plans <ArrowRight size={16} /></ButtonLink></div>
+    <PublicRequestHistory key={session?.id ?? "guest-enquiries"} group="enquiries" title="Enquiry History" session={session} onNavigate={onNavigate} refreshKey={historyRefreshKey} />
   </main>;
 }
 
-function RequestForm({ type, definition, prefill = {} }) {
+function RequestForm({ type, definition, prefill = {}, onSubmitted }) {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState(null);
   const [error, setError] = useState("");
@@ -246,6 +249,7 @@ function RequestForm({ type, definition, prefill = {} }) {
         website: values.get("website") || "",
       });
       setResult(saved.referenceCode);
+      onSubmitted?.();
       form.reset();
       setRating("");
     } catch (submitError) {
@@ -306,7 +310,8 @@ function HelpPage({ onNavigate }) {
 function RequestPage({ type, onNavigate, session }) {
   const definition = requestDefinitions[type];
   const title = type === "support" ? "Help & Support" : type === "complaint" ? "Complaints" : "Feedback";
-  return <main className="public-page public-request-page"><div className="public-container public-page-hero"><span className="public-eyebrow">{title}</span><h1>{definition.title}</h1><p>{definition.intro}</p></div><div className="public-container public-request-layout"><RequestForm type={type} definition={definition} prefill={session?.name ? { name: session.name } : {}} /><aside className="public-request-aside"><h2>{type === "complaint" ? "A private channel" : type === "feedback" ? "What you can share" : "Helpful context"}</h2><p>{type === "complaint" ? "Your submission is private and will not be visible to other users. Do not include payment-card details or passwords." : type === "feedback" ? "Ideas, usability notes, suspected bugs, and general comments all help make product discussions more concrete." : "Include the affected screen, what you expected, what happened, and the approximate time. Avoid passwords and sensitive customer data."}</p><div className="public-request-aside-contact"><strong>Prefer email?</strong><a href={`mailto:${PUBLIC_INFO.email}`}>{PUBLIC_INFO.email}</a>{PUBLIC_INFO.phones.map((phone) => <a key={phone.href} href={phone.href}>{phone.display}</a>)}</div><ButtonLink to="/help" onNavigate={onNavigate} variant="outline">Browse the help centre <ArrowRight size={15} /></ButtonLink></aside></div></main>;
+  const [historyRefreshKey, setHistoryRefreshKey] = useState(0);
+  return <main className="public-page public-request-page"><div className="public-container public-page-hero"><span className="public-eyebrow">{title}</span><h1>{definition.title}</h1><p>{definition.intro}</p></div><div className="public-container public-request-layout"><RequestForm type={type} definition={definition} prefill={session?.name ? { name: session.name } : {}} onSubmitted={() => setHistoryRefreshKey((key) => key + 1)} /><aside className="public-request-aside"><h2>{type === "complaint" ? "A private channel" : type === "feedback" ? "What you can share" : "Helpful context"}</h2><p>{type === "complaint" ? "Your submission is private and will not be visible to other users. Do not include payment-card details or passwords." : type === "feedback" ? "Ideas, usability notes, suspected bugs, and general comments all help make product discussions more concrete." : "Include the affected screen, what you expected, what happened, and the approximate time. Avoid passwords and sensitive customer data."}</p><div className="public-request-aside-contact"><strong>Prefer email?</strong><a href={`mailto:${PUBLIC_INFO.email}`}>{PUBLIC_INFO.email}</a>{PUBLIC_INFO.phones.map((phone) => <a key={phone.href} href={phone.href}>{phone.display}</a>)}</div><ButtonLink to="/help" onNavigate={onNavigate} variant="outline">Browse the help centre <ArrowRight size={15} /></ButtonLink></aside></div>{type === "complaint" && <PublicRequestHistory key={session?.id ?? "guest-complaints"} group="complaints" title="Complaint History" session={session} onNavigate={onNavigate} refreshKey={historyRefreshKey} />}</main>;
 }
 
 function YearSelector({ years, setYears, id }) {

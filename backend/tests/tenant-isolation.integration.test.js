@@ -196,7 +196,7 @@ test("isolated PostgreSQL tenant provisioning and isolation", { timeout: 120_000
     );
     assert.equal(rows[0].initial_schema, "ledgerix");
     assert.equal(Number(rows[0].schema_version), 1);
-    assert.equal(Number(rows[0].migration_count), 11);
+    assert.equal(Number(rows[0].migration_count), 13);
 
     const { rows: administrationSchema } = await adminPool.query(`
       SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='platform' AND table_name='organisations' AND column_name='gst_number') AS has_gst,
@@ -481,7 +481,7 @@ test("isolated PostgreSQL tenant provisioning and isolation", { timeout: 120_000
         "UPDATE platform.organisation_memberships SET is_primary_manager=false WHERE auth_user_id=$1",
         [authA],
       )),
-      /Primary manager designation requires platform administration/,
+      /Primary manager designation requires Leadgerix Admin access/,
     );
     const { rows } = await adminPool.query("SELECT is_primary_manager FROM platform.organisation_memberships WHERE auth_user_id=$1", [authA]);
     assert.equal(rows[0]?.is_primary_manager, true);

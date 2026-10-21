@@ -40,8 +40,9 @@ The runtime role is a trusted backend credential with access to tenant tables; i
 12. Organisation profile fields reuse the existing `name`, `slug`, contact, legal, contract, and private logo columns added in migrations 004, 006, and 007. The `slug` remains protected by its lowercase format check and unique constraint; code changes do not alter `schema_name`. Profile-picture operations use the private `organisation-logos` bucket and Leadgerix Admin endpoints for this dashboard.
 13. `database/migrations/011_organisation_deactivation_timestamp.sql` adds `deactivated_at`, carries forward timestamps from earlier inactive rows, and keeps deactivation metadata protected from tenant-context profile edits. Deactivation records lifecycle state and audit history while preserving the organisation row and tenant data; no permanent-delete API is exposed.
 14. `database/migrations/012_leadgerix_admin_and_customer_roles.sql` reserves `ADMIN` for the single Leadgerix owner account, converts existing customer `ADMIN` accounts to `MANAGER`, prevents future customer `ADMIN` assignments, and restricts the central owner identity to one row. Review the owner account rows before applying it; the migration stops if it finds more than one.
+15. `database/migrations/013_public_request_user_history.sql` adds a verified Auth-user link to existing public enquiries and complaints, plus a private status-transition table. It backfills ownership only where an older request's tenant user ID maps to the initial Ledgerix membership; it does not invent old status events. For a hosted project already on migrations 001–012, apply only 013, then deploy the Edge Function and frontend. The status update RPC accepts changes only from an active Leadgerix Admin.
 
-The SQL files are prepared migration artifacts. They have not been applied to the hosted Supabase project, and this change does not run production migrations.
+The SQL files are versioned migration artifacts. This repository does not apply them to a hosted Supabase project; compare the live catalog and apply only migrations that are still pending. Never rerun a migration that is already applied.
 
 ## Recovery
 
@@ -122,7 +123,7 @@ The test and setup scripts validate the URL protocol, loopback hostname, configu
 
 ### Migration sequence and setup
 
-`npm run db:local:setup` applies the repository migrations in numeric order, 001 through 009, against `ledgerix_dev`. `npm run db:test:setup` applies the same migrations only to `ledgerix_test`. The setup runner checks for partial or untracked Leadgerix objects, records local migration state, and verifies that `005_move_initial_tenant_to_ledgerix.sql` moved the initial five tenant tables and their enum types into `ledgerix`, while leaving `public.public_requests` in `public`. Migrations 005–009 remain unapplied to any hosted database.
+`npm run db:local:setup` applies the repository migrations in numeric order, 001 through 013, against `ledgerix_dev`. `npm run db:test:setup` applies the same migrations only to `ledgerix_test`. The setup runner checks for partial or untracked Leadgerix objects, records local migration state, and verifies that `005_move_initial_tenant_to_ledgerix.sql` moved the initial five tenant tables and their enum types into `ledgerix`, while leaving `public.public_requests` in `public`. Local setup never applies migrations to a hosted database.
 
 The existing provisioner in migration 004 is then used to create the two random test tenant schemas. No replacement tenant schema is used. To run later tenant-specific migrations on the persistent local development database, use `npm run migrate:tenants:local`; the production/operator `npm run migrate:tenants` remains a separate command and reads only the operator's root `.env` configuration.
 
@@ -131,6 +132,7 @@ The existing provisioner in migration 004 is then used to create the two random 
 ```sh
 npm run db:test:setup
 npm run test:tenant-isolation
+npm run test:public-request-history:db
 ```
 
 `test:tenant-isolation` first ensures the isolated test schema is migrated. The Node test then connects with the owner and restricted runtime roles, creates two random organizations through `platform.provision_tenant_schema`, inserts manager, part, location, count, and activity fixtures, and removes only its own schemas and rows in a cleanup hook. It verifies migration output, tenant registry/version state, schema structure, duplicate slug and invalid schema handling, provisioner retry behavior, UUID-to-membership tenant routing, RLS reads and writes, platform table privileges, and reuse of a pooled PostgreSQL connection across two transaction-local tenant contexts. Test failures return a nonzero command status. Missing configuration is a failure with setup instructions, not a skipped test.

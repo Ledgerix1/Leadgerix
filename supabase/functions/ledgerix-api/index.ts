@@ -1,6 +1,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import postgres from "npm:postgres@3";
 import { authEmailForLogin, isActiveTenantIdentity, normalizeOrganisationSlug, tenantRolePermissions, tenantSchemaName } from "../_shared/tenantIdentity.js";
+import { getUserPublicRequest, listUserPublicRequests, userRequestGroups } from "../_shared/publicRequestHistory.js";
 import { buildAccountRecoveryEmail, buildWelcomeEmail, generateInitialAccountPassword, resolvePrimaryManagerUsername } from "../_shared/organisationAccess.js";
 import {
   canChangePrimaryManagerAccount,
@@ -642,6 +643,40 @@ function publicRequestDetails(request: Record<string, unknown>) {
   };
 }
 
+async function handleMyPublicRequestHistory(request: Request, authUserId: string, url: URL, path: string) {
+  const requestMatch = path.match(/^\/my-public-requests\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i);
+  if (path === "/my-public-requests") {
+    if (request.method !== "GET") return failure(request, 405, "Method not allowed.");
+    const group = (url.searchParams.get("group") ?? "") as keyof typeof userRequestGroups;
+    if (!Object.hasOwn(userRequestGroups, group)) return failure(request, 400, "Choose a valid request history group.");
+
+    const limitRaw = url.searchParams.get("limit");
+    const offsetRaw = url.searchParams.get("offset");
+    const limit = limitRaw === null ? 10 : Number(limitRaw);
+    const offset = offsetRaw === null ? 0 : Number(offsetRaw);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 50 || !Number.isInteger(offset) || offset < 0 || offset > 10_000) {
+      return failure(request, 400, "Choose a valid history page.");
+    }
+
+    const { data, error } = await listUserPublicRequests(supabaseAdmin!, authUserId, group, offset, limit);
+    if (error) {
+      console.error("Unable to load user request history:", error.message);
+      return failure(request, 500, "Unable to load your request history.");
+    }
+    return response(request, data);
+  }
+
+  if (requestMatch) {
+    if (request.method !== "GET") return failure(request, 405, "Method not allowed.");
+    const { data, error } = await getUserPublicRequest(supabaseAdmin!, authUserId, requestMatch[1]);
+    if (error) return failure(request, 500, "Unable to load request details.");
+    if (!data) return failure(request, 404, "Request not found.");
+    return response(request, { request: data });
+  }
+
+  return failure(request, 404, "Request not found.");
+}
+
 function isValidLoginId(value: unknown): value is string {
   return typeof value === "string" && /^[a-z0-9._-]{3,60}$/i.test(value.trim());
 }
@@ -1150,12 +1185,18 @@ async function handlePlatformAdmin(request: Request, authUserId: string, url: UR
     const body = await readJsonObject(request, 2_000);
     const status = String(body?.status ?? "");
     if (!["OPEN", "IN_PROGRESS", "RESOLVED", "CLOSED"].includes(status)) return failure(request, 400, "Choose a valid request status.");
-    const { data, error } = await supabaseAdmin!.from("public_requests").update({ status })
-      .eq("id", publicRequestMatch[1])
+    const { data: updatedId, error: updateError } = await supabaseAdmin!.rpc("update_public_request_status", {
+      p_request_id: publicRequestMatch[1],
+      p_status: status,
+      p_actor_auth_user_id: authUserId,
+    });
+    if (updateError) return failure(request, 400, "Unable to update request status.");
+    if (!updatedId) return failure(request, 404, "Request not found.");
+    const { data, error } = await supabaseAdmin!.from("public_requests")
       .select("id, reference_code, request_type, category, name, email, organisation, phone, subject, message, related_reference, satisfaction, status, created_at, updated_at")
+      .eq("id", updatedId)
       .maybeSingle();
-    if (error) return failure(request, 400, "Unable to update request status.");
-    if (!data) return failure(request, 404, "Request not found.");
+    if (error || !data) return failure(request, 500, "Unable to reload the updated request.");
     return response(request, { request: publicRequestDetails(data) });
   }
 
@@ -2899,18 +2940,24 @@ async function main(request: Request) {
     const ipHash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 
     let submitterUserId: string | null = null;
+    let submitterAuthUserId: string | null = null;
     const authorization = request.headers.get("Authorization");
     const accessToken = authorization?.match(/^Bearer\s+(.+)$/i)?.[1];
     if (accessToken) {
       const { data: authResult, error: authError } = await supabaseAuth.auth.getUser(accessToken);
       if (authError || !authResult.user) return failure(request, 401, "Your session has expired. Please sign in again.");
+      submitterAuthUserId = authResult.user.id;
       const identity = await resolveIdentity(authResult.user.id).catch(() => null);
       if (database && !identity) return failure(request, 403, "This account has no active organisation membership.");
-      if (identity?.actor) {
+      if (identity?.platformAdmin) {
+        // The Leadgerix owner can submit and track requests without a tenant membership.
+      } else if (identity?.actor) {
         if (!isActiveTenantIdentity(identity)) {
           return failure(request, 403, "This account or organisation is not active.");
         }
         if (identity.organisation.schema_name === "public") submitterUserId = identity.actor.id;
+      } else if (database) {
+        return failure(request, 403, "This account has no active organisation membership.");
       }
       if (!database) {
         const { data: actor, error: actorError } = await supabaseAdmin
@@ -2924,7 +2971,7 @@ async function main(request: Request) {
       }
     }
 
-    const { data, error } = await supabaseAdmin.rpc("submit_public_request", {
+    const { data, error } = await supabaseAdmin.rpc("submit_public_request_with_identity", {
       p_ip_hash: ipHash,
       p_request_type: type,
       p_category: category,
@@ -2937,6 +2984,7 @@ async function main(request: Request) {
       p_related_reference: relatedReference,
       p_satisfaction: satisfaction,
       p_submitter_user_id: submitterUserId,
+      p_submitter_auth_user_id: submitterAuthUserId,
       p_daily_limit: 5,
     });
     if (error) {
@@ -2971,6 +3019,12 @@ async function main(request: Request) {
       errorCode: typeof databaseError?.code === "string" ? databaseError.code : "UNKNOWN",
     });
     return failure(request, 503, "Unable to establish the organisation context.");
+  }
+  if (path === "/my-public-requests" || path.startsWith("/my-public-requests/")) {
+    if (!identity?.platformAdmin && (!identity?.actor || !isActiveTenantIdentity(identity))) {
+      return failure(request, 403, "This account has no active organisation membership.");
+    }
+    return await handleMyPublicRequestHistory(request, authResult.user.id, url, path);
   }
   if (path === "/me" || path === "/me/profile-picture") {
     if (identity?.platformAdmin) return await handleMyProfile(request, authResult.user.id, identity, path);
@@ -3084,14 +3138,20 @@ async function main(request: Request) {
       if (!["OPEN", "IN_PROGRESS", "RESOLVED", "CLOSED"].includes(status)) {
         return failure(request, 400, "Choose a valid request status.");
       }
+      const { data: updatedId, error: updateError } = await supabaseAdmin
+        .rpc("update_public_request_status", {
+          p_request_id: publicRequestMatch[1],
+          p_status: status,
+          p_actor_auth_user_id: authUserId,
+        });
+      if (updateError) return failure(request, 400, "Unable to update request status.");
+      if (!updatedId) return failure(request, 404, "Request not found.");
       const { data, error } = await supabaseAdmin
         .from("public_requests")
-        .update({ status })
-        .eq("id", publicRequestMatch[1])
         .select("id, reference_code, request_type, category, name, email, organisation, phone, subject, message, related_reference, satisfaction, status, created_at, updated_at")
+        .eq("id", updatedId)
         .maybeSingle();
-      if (error) return failure(request, 400, "Unable to update request status.");
-      if (!data) return failure(request, 404, "Request not found.");
+      if (error || !data) return failure(request, 500, "Unable to reload the updated request.");
       return response(request, { request: publicRequestDetails(data) });
     }
     return failure(request, 405, "Method not allowed.");

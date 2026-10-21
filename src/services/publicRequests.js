@@ -36,6 +36,16 @@ export async function submitPublicRequest(payload) {
   return result;
 }
 
+export async function listMyPublicRequests(group, { offset = 0, limit = 10 } = {}) {
+  const params = new URLSearchParams({ group, offset: String(offset), limit: String(limit) });
+  return requestApi(`/my-public-requests?${params.toString()}`);
+}
+
+export async function getMyPublicRequest(id) {
+  const result = await requestApi(`/my-public-requests/${encodeURIComponent(id)}`);
+  return result.request;
+}
+
 export async function listPublicRequests(group) {
   const result = await requestApi(`/public-requests?group=${encodeURIComponent(group)}`);
   return result.requests;
