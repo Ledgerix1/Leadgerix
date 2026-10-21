@@ -3,6 +3,7 @@ import { ArrowRight, LoaderCircle } from "lucide-react";
 import BrandLogo from "./BrandLogo.jsx";
 import { GlobalStyle } from "../layouts/Dashboard";
 import { supabase } from "../services/supabase";
+import { subscribeToAuthState } from "../services/authState.js";
 
 function clearAuthTokensFromAddress() {
   window.history.replaceState(window.history.state, "", window.location.pathname);
@@ -29,7 +30,7 @@ export default function PasswordRecovery() {
       clearAuthTokensFromAddress();
       if (active) setStatus("ready");
     };
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+    const unsubscribeAuthState = subscribeToAuthState((event, session) => {
       if (session || event === "PASSWORD_RECOVERY") markReady();
     });
 
@@ -53,7 +54,7 @@ export default function PasswordRecovery() {
 
     return () => {
       active = false;
-      subscription.unsubscribe();
+      unsubscribeAuthState();
     };
   }, []);
 

@@ -7,6 +7,7 @@ export default function LoginModal({
   onLogin,
   configurationError,
   notice,
+  onRetryRestore,
   isConfigured,
   localMode = false,
   demoCredentials,
@@ -90,6 +91,7 @@ export default function LoginModal({
             {configurationError || notice}
           </div>
         )}
+        {!configurationError && notice && onRetryRestore && <button type="button" className="login-session-retry" onClick={onRetryRestore}>Retry session restore</button>}
         <label className="lx-label" htmlFor="login-id">{localMode ? "Login ID" : "Login ID or Leadgerix owner email"}</label>
         <input
           id="login-id"

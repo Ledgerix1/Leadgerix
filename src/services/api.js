@@ -17,8 +17,18 @@ export async function requestApi(path, { method = "GET", body, headers: extraHea
   }
   const client = requireSupabase();
   const { data, error: sessionError } = await client.auth.getSession();
-  if (sessionError) throw new Error(sessionError.message);
-  if (!data.session) throw new Error("Your session has expired. Please sign in again.");
+  if (sessionError) {
+    const error = new Error(sessionError.message);
+    error.status = sessionError.status;
+    error.code = sessionError.code;
+    throw error;
+  }
+  if (!data.session) {
+    const error = new Error("Your session has expired. Please sign in again.");
+    error.status = 401;
+    error.code = "SESSION_EXPIRED";
+    throw error;
+  }
 
   const response = await fetch(`${apiUrl}${path}`, {
     method,
@@ -33,6 +43,7 @@ export async function requestApi(path, { method = "GET", body, headers: extraHea
   const result = response.status === 204 ? null : await response.json();
   if (!response.ok) {
     const error = new Error(result?.error || `Supabase API request failed (${response.status}).`);
+    error.status = response.status;
     error.code = result?.code;
     error.details = result ? Object.fromEntries(Object.entries(result).filter(([key]) => key !== "error")) : {};
     throw error;
