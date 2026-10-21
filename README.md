@@ -123,14 +123,13 @@ Multi-organisation schema design, migration order, runtime database access, Lead
    - In the Render service's environment settings, set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. These are public frontend build settings; do not add the Supabase secret key to Render or expose it in any `VITE_` variable.
    - Render deploys the site on pushes to the connected branch. The build needs both Vite variables configured; changing either requires a new deploy.
 
-5. Once Render assigns the site URL (for example, `https://ledgerix-web.onrender.com`), set `APP_ORIGINS` as a Supabase Edge Function secret to that exact origin, then redeploy `ledgerix-api`. Include any additional deployment origins that need to call the API, separated by commas:
+5. Once Render assigns the site URL (for example, `https://ledgerix-web.onrender.com`), set `APP_ORIGINS` and `APP_BASE_URL` as Supabase Edge Function secrets. Set both to the public app origin; `APP_ORIGINS` can contain additional allowed origins separated by commas:
 
    ```bash
-   npx supabase secrets set APP_ORIGINS=https://ledgerix-web.onrender.com
-   npx supabase functions deploy ledgerix-api --use-api
+   npx supabase secrets set APP_ORIGINS=https://ledgerix-web.onrender.com APP_BASE_URL=https://ledgerix-web.onrender.com
    ```
 
-   Keep `http://localhost:5173` in the function's built-in allowlist for local development. In Supabase **Authentication → URL Configuration**, set the Site URL to your Render URL and add it to the redirect URL allowlist. If you later connect a custom domain, update `APP_ORIGINS` and the Supabase URL configuration to use that origin.
+   Secret changes take effect without redeploying an unchanged Edge Function. Keep `http://localhost:5173` in the function's built-in allowlist for local development. In Supabase **Authentication → URL Configuration**, set the Site URL to your Render URL and add `https://ledgerix-web.onrender.com/reset-password` to the redirect URL allowlist. If you later connect a custom domain, update both secrets and the Supabase URL configuration to use that origin.
 
 The Edge Function uses the secret key only server-side and performs role checks before protected database operations. RLS is enabled on the application tables with no browser table access; the browser calls the Edge Function using the publishable key and the signed-in user's token.
 
