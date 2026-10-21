@@ -11,6 +11,8 @@
     "test:pricing": "node tests/pricing.test.js",
     "test:routing": "node tests/routing.test.js",
     "test:session-restore": "node tests/session-restore.test.js",
+    "test:public-request-history": "node tests/public-request-history.test.js",
+    "test:public-request-history:db": "npm run db:test:setup && node backend/tests/public-request-history.integration.test.js",
     "test:deployment-server": "node tests/deployment-server.test.js",
     "test:tenant-identity": "node tests/tenant-identity.test.js",
     "test:organisation-admin": "node tests/organisation-admin.test.js",
