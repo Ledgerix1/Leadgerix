@@ -6,6 +6,14 @@ import useSession from "./hooks/useSession";
 import useTheme from "./hooks/useTheme";
 import { supabase } from "./services/supabase";
 import { localDatabaseEnabled, localDemoCredentials } from "./services/localDb";
+import {
+  createLoginPath,
+  normalizePathname,
+  pathForProtectedView,
+  protectedViewForPath,
+  resolveApplicationPath,
+  resolvePostLoginDestination,
+} from "./routing.js";
 import OrganisationProfile from "./pages/OrganisationProfile";
 import OrganisationUsers from "./pages/OrganisationUsers";
 import OrganisationActivity from "./pages/OrganisationActivity";
@@ -24,38 +32,35 @@ import {
   updateRecord,
 } from "./services/inventory";
 
-const protectedViews = {
-  "/admin/organisations": "ORGANISATIONS",
-  "/admin/activity": "PLATFORM_ACTIVITY",
-  "/admin/feedback": "PUBLIC_FEEDBACK",
-  "/admin/enquiries": "PUBLIC_ENQUIRIES",
-  "/organisation/users": "ORGANISATION_USERS",
-  "/organisation/activity": "ORGANISATION_ACTIVITY",
-  "/organisation/profile": "ORGANISATION_PROFILE",
-  "/profile": "MY_PROFILE",
-};
-const viewPaths = Object.fromEntries(Object.entries(protectedViews).map(([path, view]) => [view, path]));
-const organisationDetailsPath = /^\/admin\/organisations\/([0-9a-f-]{36})$/i;
+function readLocation() {
+  return {
+    pathname: normalizePathname(window.location.pathname || "/"),
+    search: window.location.search,
+    hash: window.location.hash,
+  };
+}
 
-function protectedViewForPath(path) {
-  return protectedViews[path] || (organisationDetailsPath.test(path) ? "ORGANISATIONS" : null);
+function locationDestination(location) {
+  return `${location.pathname}${location.search}${location.hash}`;
 }
 
 export default function App() {
-  const { session, login, logout, updateSession, loading: sessionLoading, error: sessionError } = useSession();
+  const { session, login, logout, updateSession, retryRestore, loading: sessionLoading, error: sessionError } = useSession();
   const { themeName, setThemeName, theme: t } = useTheme();
-  const [path, setPath] = useState(() => window.location.pathname || "/");
+  const [location, setLocation] = useState(readLocation);
+  const path = location.pathname;
   const [view, setView] = useState("DASHBOARD");
   const [parts, setParts] = useState([]);
   const [records, setRecords] = useState([]);
   const [inventoryState, setInventoryState] = useState("idle");
   const [inventoryError, setInventoryError] = useState("");
   const [toast, setToast] = useState(null);
+  const notify = useCallback((msg, kind = "good") => setToast({ msg, kind }), []);
 
   useEffect(() => {
-    const updatePath = () => setPath(window.location.pathname || "/");
-    window.addEventListener("popstate", updatePath);
-    return () => window.removeEventListener("popstate", updatePath);
+    const updateLocation = () => setLocation(readLocation());
+    window.addEventListener("popstate", updateLocation);
+    return () => window.removeEventListener("popstate", updateLocation);
   }, []);
 
   useEffect(() => {
@@ -64,26 +69,45 @@ export default function App() {
   }, [path]);
 
   useEffect(() => {
-    if (!window.location.hash) return;
-    const targetId = decodeURIComponent(window.location.hash.slice(1));
+    if (!location.hash) return;
+    let targetId;
+    try {
+      targetId = decodeURIComponent(location.hash.slice(1));
+    } catch {
+      return;
+    }
     window.requestAnimationFrame(() => document.getElementById(targetId)?.scrollIntoView());
-  }, [path]);
+  }, [path, location.hash]);
 
-  const navigate = useCallback((destination) => {
+  const navigate = useCallback((destination, { replace = false } = {}) => {
     const url = new URL(destination, window.location.origin);
-    window.history.pushState({}, "", `${url.pathname}${url.search}${url.hash}`);
-    setPath(url.pathname || "/");
+    const target = `${url.pathname}${url.search}${url.hash}`;
+    window.history[replace ? "replaceState" : "pushState"]({}, "", target);
+    setLocation({ pathname: normalizePathname(url.pathname || "/"), search: url.search, hash: url.hash });
     const scrollBehavior = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ? "auto" : "smooth";
     if (url.hash) {
-      window.requestAnimationFrame(() => window.document.getElementById(decodeURIComponent(url.hash.slice(1)))?.scrollIntoView({ behavior: scrollBehavior }));
+      try {
+        const targetId = decodeURIComponent(url.hash.slice(1));
+        window.requestAnimationFrame(() => window.document.getElementById(targetId)?.scrollIntoView({ behavior: scrollBehavior }));
+      } catch {
+        // Ignore malformed URL fragments while preserving the rest of the route.
+      }
     } else {
       window.scrollTo({ top: 0, behavior: scrollBehavior });
     }
   }, []);
 
   useEffect(() => {
-    if (!sessionLoading && session && path === "/login") navigate("/dashboard");
-  }, [sessionLoading, session, path, navigate]);
+    if (sessionLoading) return;
+    const route = resolveApplicationPath(path);
+    if (session && route.type === "login") {
+      const result = resolvePostLoginDestination(location.search, session);
+      if (result.reason === "forbidden") notify("That page isn't available to this account. Opened your dashboard instead.", "bad");
+      navigate(result.destination, { replace: true });
+    } else if (!session && route.type === "protected") {
+      navigate(createLoginPath(locationDestination(location)), { replace: true });
+    }
+  }, [sessionLoading, session, path, location.search, location.hash, navigate, notify]);
 
   useEffect(() => {
     if (session?.isLeadgerixAdmin && !protectedViewForPath(path) && view === "DASHBOARD") setView("ORGANISATIONS");
@@ -122,13 +146,12 @@ export default function App() {
     return () => clearTimeout(id);
   }, [toast]);
 
-  const notify = (msg, kind = "good") => setToast({ msg, kind });
-
-  const isDashboardRoute = path === "/dashboard" || path === "/login" || Boolean(protectedViewForPath(path));
-  const organisationDetailsMatch = path.match(organisationDetailsPath);
+  const route = resolveApplicationPath(path);
+  const isDashboardRoute = route.type === "protected" || route.type === "login";
+  const organisationDetailsMatch = path.match(/^\/admin\/organisations\/([0-9a-f-]{36})$/i);
   if (path === "/reset-password") return <PasswordRecovery />;
   if (!isDashboardRoute) {
-    return <PublicSite path={path} session={session} onNavigate={navigate} themeName={themeName} setThemeName={setThemeName} />;
+    return <PublicSite path={path} session={session} sessionLoading={sessionLoading} sessionError={sessionError} onRetrySession={retryRestore} onNavigate={navigate} themeName={themeName} setThemeName={setThemeName} />;
   }
 
   if (sessionLoading) return <LoadingScreen />;
@@ -144,15 +167,20 @@ export default function App() {
           ? "Set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY in the frontend environment."
           : ""}
         notice={sessionError}
+        onRetryRestore={retryRestore}
         isConfigured={Boolean(supabase) || localDatabaseEnabled}
         localMode={localDatabaseEnabled}
         demoCredentials={localDemoCredentials}
         onLogin={async (loginId, password, organisationCode) => {
           const user = await login(loginId, password, organisationCode);
-          setView(path !== "/login" && protectedViewForPath(path)
-            ? protectedViewForPath(path)
-            : user.isLeadgerixAdmin ? "ORGANISATIONS" : "DASHBOARD");
-          navigate(path === "/login" ? "/dashboard" : path);
+          const onLoginPage = route.type === "login";
+          const result = onLoginPage
+            ? resolvePostLoginDestination(location.search, user)
+            : { destination: locationDestination(location), reason: null };
+          const destinationPath = normalizePathname(new URL(result.destination, window.location.origin).pathname);
+          setView(protectedViewForPath(destinationPath) || (user.isLeadgerixAdmin ? "ORGANISATIONS" : "DASHBOARD"));
+          if (result.reason === "forbidden") notify("That page isn't available to this account. Opened your dashboard instead.", "bad");
+          navigate(result.destination, { replace: onLoginPage });
         }}
       />
       <a className={`login-back-home${themeName === "DARK" ? " dark" : ""}`} href="/" onClick={(event) => { event.preventDefault(); navigate("/"); }}>← Back to Leadgerix</a>
@@ -160,7 +188,7 @@ export default function App() {
     );
   }
 
-  if (path === "/login") return <LoadingScreen />;
+  if (route.type === "login") return <LoadingScreen />;
 
   if (path === "/dashboard" && !session.isLeadgerixAdmin && inventoryState !== "ready") {
     if (inventoryState === "loading") return <LoadingScreen />;
@@ -197,7 +225,7 @@ export default function App() {
 
   const selectView = (nextView) => {
     setView(nextView);
-    const nextPath = viewPaths[nextView] || "/dashboard";
+    const nextPath = pathForProtectedView(nextView);
     if (path !== nextPath) navigate(nextPath);
   };
 

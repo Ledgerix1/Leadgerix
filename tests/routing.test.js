@@ -1,0 +1,63 @@
+import assert from "node:assert/strict";
+import {
+  canAccessProtectedPath,
+  createLoginPath,
+  normalizePathname,
+  protectedViewForPath,
+  resolveApplicationPath,
+  resolvePostLoginDestination,
+  roleDashboardPath,
+} from "../src/routing.js";
+
+const admin = { role: "ADMIN", isLeadgerixAdmin: true };
+const manager = { role: "MANAGER", isPrimaryManager: true, organisationId: "organisation-a" };
+const viewer = { role: "VIEWER", isPrimaryManager: false, organisationId: "organisation-b" };
+
+assert.equal(normalizePathname("/organisation/profile/"), "/organisation/profile");
+assert.equal(normalizePathname("////"), "/");
+assert.equal(protectedViewForPath("/organisation/profile/"), "ORGANISATION_PROFILE");
+assert.deepEqual(resolveApplicationPath("/admin/organisations/2fd672a4-e7fd-45f2-9ddf-45dbda5ac800/"), {
+  type: "protected",
+  path: "/admin/organisations/2fd672a4-e7fd-45f2-9ddf-45dbda5ac800",
+  view: "ORGANISATIONS",
+});
+assert.equal(resolveApplicationPath("/subscriptions/").type, "public");
+assert.equal(resolveApplicationPath("/not-a-real-page").type, "not-found");
+assert.equal(resolveApplicationPath("/organisation/profile/").view, "ORGANISATION_PROFILE");
+
+assert.equal(roleDashboardPath(admin), "/admin/organisations");
+assert.equal(roleDashboardPath(manager), "/dashboard");
+assert.equal(canAccessProtectedPath("/dashboard", viewer), true);
+assert.equal(canAccessProtectedPath("/organisation/profile", manager), true);
+assert.equal(canAccessProtectedPath("/organisation/profile", viewer), false);
+assert.equal(canAccessProtectedPath("/admin/organisations", manager), false);
+assert.equal(canAccessProtectedPath("/admin/organisations", admin), true);
+
+const preserved = resolvePostLoginDestination(
+  `?next=${encodeURIComponent("/organisation/profile/?tab=details#contact")}`,
+  manager,
+);
+assert.deepEqual(preserved, {
+  destination: "/organisation/profile?tab=details#contact",
+  reason: null,
+});
+
+assert.deepEqual(resolvePostLoginDestination(`?next=${encodeURIComponent("/admin/activity?range=7d#latest")}`, manager), {
+  destination: "/dashboard",
+  reason: "forbidden",
+});
+assert.deepEqual(resolvePostLoginDestination("?next=https%3A%2F%2Fevil.example%2F", manager), {
+  destination: "/dashboard",
+  reason: null,
+});
+assert.deepEqual(resolvePostLoginDestination("?next=%2F%2Fevil.example%2F", manager), {
+  destination: "/dashboard",
+  reason: null,
+});
+assert.deepEqual(resolvePostLoginDestination(`?next=${encodeURIComponent("/missing?x=1")}`, admin), {
+  destination: "/admin/organisations",
+  reason: null,
+});
+assert.equal(createLoginPath("/organisation/profile?tab=details#contact"), "/login?next=%2Forganisation%2Fprofile%3Ftab%3Ddetails%23contact");
+
+console.log("Routing and session destination checks passed.");

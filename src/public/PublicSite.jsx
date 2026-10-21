@@ -11,6 +11,7 @@ import { PLAN_CONFIG, SUBSCRIPTION_PLANS } from "../config/plans.js";
 import { calculateTotal, createCheckoutSummary, formatINR, resolveTier, validateCustomQuantities } from "../utils/pricing.js";
 import { submitPublicRequest } from "../services/publicRequests.js";
 import BrandLogo from "../components/BrandLogo.jsx";
+import { roleDashboardPath } from "../routing.js";
 
 const A = ({ to, onNavigate, children, className = "", ...props }) => (
   <a href={to} className={className} onClick={(event) => {
@@ -33,7 +34,7 @@ function Brand({ onNavigate, shortTagline = false, loading = "eager" }) {
   </A>;
 }
 
-function PublicNav({ path, session, onNavigate, themeName, setThemeName }) {
+function PublicNav({ path, session, sessionLoading, sessionError, onRetrySession, onNavigate, themeName, setThemeName }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const mobileToggle = useRef(null);
   useEffect(() => setMobileOpen(false), [path]);
@@ -80,7 +81,9 @@ function PublicNav({ path, session, onNavigate, themeName, setThemeName }) {
         {themeName === "LIGHT" ? <Moon size={16} aria-hidden="true" /> : <Sun size={16} aria-hidden="true" />}
         <span>{themeName === "LIGHT" ? "Dark mode" : "Light mode"}</span>
       </button>
-      <A to={session ? "/dashboard" : "/login"} onNavigate={navigateAndClose} className="public-nav-cta">{session ? "Dashboard" : "Login to Leadgerix"}<ArrowUpRight size={15} /></A>
+      {sessionLoading ? <span className="public-nav-cta" role="status">Restoring session…</span> : sessionError
+        ? <button type="button" className="public-nav-cta" onClick={onRetrySession}>Retry session <ArrowUpRight size={15} /></button>
+        : <A to={session ? roleDashboardPath(session) : "/login"} onNavigate={navigateAndClose} className="public-nav-cta">{session ? "Dashboard" : "Login to Leadgerix"}<ArrowUpRight size={15} /></A>}
       <button ref={mobileToggle} className="public-mobile-toggle" type="button" aria-label={mobileOpen ? "Close navigation menu" : "Open navigation menu"} aria-expanded={mobileOpen} aria-controls="public-navigation-links" onClick={() => setMobileOpen((open) => !open)}>
         {mobileOpen ? <X size={21} /> : <Menu size={21} />}
       </button>
@@ -390,14 +393,39 @@ function PlansPage({ onNavigate }) {
   </main>;
 }
 
-export default function PublicSite({ path, session, onNavigate, themeName = "LIGHT", setThemeName = () => {} }) {
-  const route = path.replace(/\/$/, "") || "/";
+function NotFoundPage({ session, sessionLoading, sessionError, onRetrySession, onNavigate }) {
+  const goBack = () => {
+    if (window.history.length > 1) window.history.back();
+    else onNavigate("/");
+  };
+
+  return <main className="public-page public-not-found-page">
+    <section className="public-container public-not-found" aria-labelledby="not-found-title">
+      <span className="public-eyebrow">404 · Leadgerix</span>
+      <h1 id="not-found-title">Page not found</h1>
+      <p>The page may have moved, or the URL may be incorrect. Check the address or choose one of these options.</p>
+      {sessionLoading && <p className="public-not-found-session" role="status">Checking your saved session…</p>}
+      {sessionError && <p className="public-not-found-session" role="alert">We couldn't check your saved session. Retry to see the right account options.</p>}
+      <div className="public-not-found-actions">
+        <A to="/" onNavigate={onNavigate} className="public-button public-button-primary">Go to Home <ArrowRight size={16} /></A>
+        {!sessionLoading && !sessionError && (session
+          ? <A to={roleDashboardPath(session)} onNavigate={onNavigate} className="public-button public-button-outline">Go to Dashboard <ArrowUpRight size={16} /></A>
+          : <A to="/login" onNavigate={onNavigate} className="public-button public-button-outline">Sign In <ArrowUpRight size={16} /></A>)}
+        {sessionError && <button type="button" className="public-button public-button-outline" onClick={onRetrySession}>Retry session check</button>}
+        <button type="button" className="public-not-found-back" onClick={goBack}><ChevronLeft size={15} /> Go back</button>
+      </div>
+    </section>
+  </main>;
+}
+
+export default function PublicSite({ path, session, sessionLoading = false, sessionError = "", onRetrySession, onNavigate, themeName = "LIGHT", setThemeName = () => {} }) {
+  const route = path.replace(/\/+$/, "") || "/";
   let page;
   if (route === "/" || route === "/features") page = <HomePage onNavigate={onNavigate} />;
   else if (route === "/contact") page = <ContactPage onNavigate={onNavigate} session={session} />;
   else if (route === "/subscriptions") page = <PlansPage onNavigate={onNavigate} />;
   else if (route === "/help") page = <HelpPage onNavigate={onNavigate} />;
   else if (route === "/support" || route === "/complaints" || route === "/feedback") page = <RequestPage type={{ "/support": "support", "/complaints": "complaint", "/feedback": "feedback" }[route]} onNavigate={onNavigate} session={session} />;
-  else page = <HomePage onNavigate={onNavigate} />;
-  return <div className={`public-site${themeName === "DARK" ? " dark" : ""}`}><PublicNav path={route} session={session} onNavigate={onNavigate} themeName={themeName} setThemeName={setThemeName} />{page}<PublicFooter onNavigate={onNavigate} /></div>;
+  else page = <NotFoundPage session={session} sessionLoading={sessionLoading} sessionError={sessionError} onRetrySession={onRetrySession} onNavigate={onNavigate} />;
+  return <div className={`public-site${themeName === "DARK" ? " dark" : ""}`}><PublicNav path={route} session={session} sessionLoading={sessionLoading} sessionError={sessionError} onRetrySession={onRetrySession} onNavigate={onNavigate} themeName={themeName} setThemeName={setThemeName} />{page}<PublicFooter onNavigate={onNavigate} /></div>;
 }

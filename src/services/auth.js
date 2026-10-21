@@ -24,11 +24,22 @@ export async function logout() {
   if (error) throw new Error(error.message);
 }
 
+export async function clearExpiredSession() {
+  if (localDatabaseEnabled) return logoutLocal();
+  const { error } = await requireSupabase().auth.signOut({ scope: "local" });
+  if (error) throw new Error(error.message);
+}
+
 export async function getCurrentSession() {
   if (localDatabaseEnabled) return getLocalSession();
   const client = requireSupabase();
   const { data, error } = await client.auth.getSession();
-  if (error) throw new Error(error.message);
+  if (error) {
+    const sessionError = new Error(error.message);
+    sessionError.status = error.status;
+    sessionError.code = error.code;
+    throw sessionError;
+  }
   return data.session;
 }
 
