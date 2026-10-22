@@ -16,6 +16,8 @@ const viewer = { role: "VIEWER", isPrimaryManager: false, organisationId: "organ
 assert.equal(normalizePathname("/organisation/profile/"), "/organisation/profile");
 assert.equal(normalizePathname("////"), "/");
 assert.equal(protectedViewForPath("/organisation/profile/"), "ORGANISATION_PROFILE");
+assert.deepEqual(resolveApplicationPath("/login"), { type: "login", path: "/login" });
+assert.deepEqual(resolveApplicationPath("/login/"), { type: "login", path: "/login" });
 assert.deepEqual(resolveApplicationPath("/admin/organisations/2fd672a4-e7fd-45f2-9ddf-45dbda5ac800/"), {
   type: "protected",
   path: "/admin/organisations/2fd672a4-e7fd-45f2-9ddf-45dbda5ac800",
