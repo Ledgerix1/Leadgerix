@@ -30,6 +30,14 @@ async function request(url, { method = "GET", headers = {} } = {}) {
 }
 
 try {
+  for (const loginUrl of ["/login", "/login/", "/login?next=%2Fprofile"]) {
+    const loginRoute = await request(loginUrl, {
+      headers: { accept: "text/html,application/xhtml+xml" },
+    });
+    assert.equal(loginRoute.status, 200, `${loginUrl} should serve the SPA entry page`);
+    assert.match(String(loginRoute.body), /Leadgerix app/);
+  }
+
   const directRoute = await request("/organisation/profile/?tab=details", {
     headers: { accept: "text/html,application/xhtml+xml" },
   });
