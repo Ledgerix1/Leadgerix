@@ -4,6 +4,7 @@ import {
   createLoginPath,
   normalizePathname,
   protectedViewForPath,
+  pathForProtectedView,
   resolveApplicationPath,
   resolvePostLoginDestination,
   goBackOrHome,
@@ -30,12 +31,18 @@ assert.equal(resolveApplicationPath("/subscriptions/").type, "public");
 assert.equal(resolveApplicationPath("/not-a-real-page").type, "not-found");
 assert.equal(resolveApplicationPath("/organisation/profile/").view, "ORGANISATION_PROFILE");
 assert.equal(resolveApplicationPath("/profile").type, "protected");
+assert.equal(resolveApplicationPath("/users").type, "not-found");
+assert.equal(resolveApplicationPath("/team-access").type, "not-found");
+assert.equal(protectedViewForPath("/organisation/users"), "ORGANISATION_USERS");
+assert.equal(pathForProtectedView("ORGANISATION_USERS"), "/organisation/users");
 
 assert.equal(roleDashboardPath(admin), "/admin/organisations");
 assert.equal(roleDashboardPath(manager), "/dashboard");
 assert.equal(canAccessProtectedPath("/dashboard", viewer), true);
 assert.equal(canAccessProtectedPath("/organisation/profile", manager), true);
 assert.equal(canAccessProtectedPath("/organisation/profile", viewer), false);
+assert.equal(canAccessProtectedPath("/organisation/users", manager), true);
+assert.equal(canAccessProtectedPath("/organisation/users", viewer), false);
 assert.equal(canAccessProtectedPath("/admin/organisations", manager), false);
 assert.equal(canAccessProtectedPath("/admin/organisations", admin), true);
 
