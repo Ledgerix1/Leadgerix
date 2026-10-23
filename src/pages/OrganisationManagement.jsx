@@ -1,6 +1,8 @@
-import React, { useEffect, useMemo, useState } from "react";
-import { ArrowLeft, Building2, CircleAlert, Image, Mail, Plus, Power, RefreshCw, ShieldCheck, Trash2, Upload, Users } from "lucide-react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeft, Building2, ChevronLeft, ChevronRight, CircleAlert, Image, Mail, Pencil, Plus, Power, RefreshCw, ShieldCheck, Trash2, Upload, Users } from "lucide-react";
 import { Panel } from "../layouts/Dashboard";
+import AccountEditor from "../components/AccountEditor";
+import AccountFilters from "../components/AccountFilters";
 import { SUBSCRIPTION_PLANS } from "../config/plans.js";
 import { resolveTier, validateCustomQuantities } from "../utils/pricing.js";
 import useUsernameAvailability from "../hooks/useUsernameAvailability";
@@ -33,6 +35,17 @@ const emptyOrganisation = {
 const emptyAccount = { name: "", loginId: "", role: "USER", password: "" };
 const roles = ["MANAGER", "USER", "VIEWER"];
 const displayedRoles = roles;
+const platformAccountRoleOptions = [
+  { value: "MANAGER", label: "Organisation manager" },
+  { value: "USER", label: "Employee user" },
+  { value: "VIEWER", label: "Viewer · read-only" },
+];
+const platformAccountFilterRoleOptions = [
+  { value: "MANAGER", label: "Organisation manager" },
+  { value: "USER", label: "Employee user" },
+  { value: "VIEWER", label: "Viewer" },
+];
+const ADMIN_ACCOUNT_PAGE_SIZE = 25;
 const maxLogoBytes = 2 * 1024 * 1024;
 const supportedLogoTypes = new Set(["image/png", "image/jpeg", "image/webp"]);
 
@@ -151,6 +164,7 @@ export default function OrganisationManagement({ notify, organisationId = "", on
   const [form, setForm] = useState(emptyOrganisation);
   const [saving, setSaving] = useState(false);
   const [selected, setSelected] = useState(null);
+  const openUsersRequest = useRef(0);
   const [detailsLoading, setDetailsLoading] = useState(false);
   const [detailsReady, setDetailsReady] = useState(false);
   const [detailsError, setDetailsError] = useState("");
@@ -165,10 +179,20 @@ export default function OrganisationManagement({ notify, organisationId = "", on
   const [editingDetails, setEditingDetails] = useState(false);
   const [detailsForm, setDetailsForm] = useState(null);
   const [users, setUsers] = useState([]);
+  const [accountTotal, setAccountTotal] = useState(0);
+  const [primaryManagerStatus, setPrimaryManagerStatus] = useState(null);
+  const [accountSearch, setAccountSearch] = useState("");
+  const [accountRoleFilter, setAccountRoleFilter] = useState("");
+  const [accountStatusFilter, setAccountStatusFilter] = useState("");
+  const [accountPage, setAccountPage] = useState(1);
+  const [accountRefreshKey, setAccountRefreshKey] = useState(0);
+  const [accountLoadError, setAccountLoadError] = useState("");
   const [subscription, setSubscription] = useState(null);
   const [usersLoading, setUsersLoading] = useState(false);
   const [showAccountForm, setShowAccountForm] = useState(false);
   const [account, setAccount] = useState(emptyAccount);
+  const [editingAccount, setEditingAccount] = useState(null);
+  const [accountEditForm, setAccountEditForm] = useState(null);
   const [createdAccess, setCreatedAccess] = useState(null);
   const [codeForm, setCodeForm] = useState("");
   const [savingCode, setSavingCode] = useState(false);
@@ -202,6 +226,39 @@ export default function OrganisationManagement({ notify, organisationId = "", on
   useEffect(() => () => { if (detailsLogoPreview.startsWith("blob:")) URL.revokeObjectURL(detailsLogoPreview); }, [detailsLogoPreview]);
   useEffect(() => { setPage(1); }, [search, statusFilter, provisioningFilter, sortBy]);
 
+  useEffect(() => {
+    if (!selected?.id || !detailsReady) return undefined;
+    let active = true;
+    setUsersLoading(true);
+    setAccountLoadError("");
+    getOrganisationUserSummary(selected.id, {
+      search: accountSearch,
+      role: accountRoleFilter,
+      status: accountStatusFilter,
+      page: accountPage,
+      limit: ADMIN_ACCOUNT_PAGE_SIZE,
+    }).then((result) => {
+      if (!active) return;
+      const resultUsers = result.users || [];
+      const total = Number(result.total ?? resultUsers.length);
+      setUsers(resultUsers);
+      setAccountTotal(total);
+      setPrimaryManagerStatus(result.primaryManagerStatus || null);
+      setSubscription(result.subscription || null);
+      const finalPage = Math.max(1, Math.ceil(total / ADMIN_ACCOUNT_PAGE_SIZE));
+      if (accountPage > finalPage) setAccountPage(finalPage);
+    }).catch((error) => {
+      if (!active) return;
+      setUsers([]);
+      setAccountTotal(0);
+      setPrimaryManagerStatus(null);
+      setSubscription(null);
+      setAccountLoadError(error.message || "Unable to load organisation accounts.");
+      notify(error.message || "Unable to load organisation accounts.", "danger");
+    }).finally(() => { if (active) setUsersLoading(false); });
+    return () => { active = false; };
+  }, [selected?.id, detailsReady, accountSearch, accountRoleFilter, accountStatusFilter, accountPage, accountRefreshKey]);
+
   const visible = useMemo(() => organisations.filter((organisation) => {
     const query = search.toLowerCase().trim();
     return (!query || `${organisation.name} ${organisation.legalName || ""} ${organisation.slug} ${organisation.gstNumber || ""} ${organisation.contractNumber || ""} ${organisation.contactEmail || ""} ${organisation.contactPhone || ""}`.toLowerCase().includes(query)) &&
@@ -213,6 +270,7 @@ export default function OrganisationManagement({ notify, organisationId = "", on
   [organisations, search, statusFilter, provisioningFilter, sortBy]);
   const pagedOrganisations = visible.slice((page - 1) * pageSize, page * pageSize);
   const pageCount = Math.max(1, Math.ceil(visible.length / pageSize));
+  const accountPageCount = Math.max(1, Math.ceil(accountTotal / ADMIN_ACCOUNT_PAGE_SIZE));
 
   const counts = useMemo(() => ({
     total: organisations.length,
@@ -280,10 +338,12 @@ export default function OrganisationManagement({ notify, organisationId = "", on
   };
 
   const openUsers = async (organisation) => {
+    const requestId = ++openUsersRequest.current;
     setSelected(organisation);
     setDetailsLoading(true);
     setDetailsReady(false);
     setDetailsError("");
+    setAuditEvents([]);
     setEditingPrimary(null);
     setPrimaryForm(null);
     setCodeForm(organisation.slug || "");
@@ -295,42 +355,50 @@ export default function OrganisationManagement({ notify, organisationId = "", on
     setCodeDialogOpen(false);
     setCodeConfirmation("");
     setUsers([]);
+    setAccountTotal(0);
+    setPrimaryManagerStatus(null);
+    setAccountSearch("");
+    setAccountRoleFilter("");
+    setAccountStatusFilter("");
+    setAccountPage(1);
+    setAccountLoadError("");
+    setSubscription(null);
+    setEditingAccount(null);
+    setAccountEditForm(null);
     setShowAccountForm(false);
-    setUsersLoading(true);
+    setAccount(emptyAccount);
+    setUsersLoading(false);
     try {
       const current = await getOrganisation(organisation.id);
+      if (requestId !== openUsersRequest.current) return;
       setSelected(current);
       setDetailsReady(true);
       setDetailsForm(organisationDetailsForm(current));
       setCodeForm(current.slug || "");
       try { setAuditEvents(await getOrganisationAudit(organisation.id)); }
-      catch (error) { setAuditEvents([]); notify(error.message || "Unable to load organisation audit history.", "danger"); }
-      try {
-        const result = await getOrganisationUserSummary(organisation.id);
-        setUsers(result.users || []);
-        setSubscription(result.subscription || null);
-      } catch (error) {
-        setUsers([]);
-        setSubscription(null);
-        notify(error.message || "Unable to load organisation accounts.", "danger");
+      catch (error) {
+        if (requestId !== openUsersRequest.current) return;
+        setAuditEvents([]);
+        notify(error.message || "Unable to load organisation audit history.", "danger");
       }
     } catch (error) {
+      if (requestId !== openUsersRequest.current) return;
       setDetailsError(error.message || "Unable to load organisation details.");
       setDetailsReady(false);
     } finally {
-      setDetailsLoading(false);
-      setUsersLoading(false);
+      if (requestId === openUsersRequest.current) setDetailsLoading(false);
     }
   };
 
   useEffect(() => {
     if (!organisationId) {
+      openUsersRequest.current += 1;
       if (selected) setSelected(null);
       return;
     }
     const organisation = organisations.find((item) => item.id === organisationId) || { id: organisationId };
-    if (selected?.id !== organisationId && !detailsLoading) openUsers(organisation);
-  }, [organisationId, organisations, selected?.id, detailsLoading]);
+    if (selected?.id !== organisationId) openUsers(organisation);
+  }, [organisationId, organisations, selected?.id]);
 
   const changeStatus = async (organisation) => {
     const next = organisation.status === "ACTIVE" ? "SUSPENDED" : "ACTIVE";
@@ -377,11 +445,40 @@ export default function OrganisationManagement({ notify, organisationId = "", on
       notify("Account created.");
       setAccount(emptyAccount);
       setShowAccountForm(false);
-      const result = await getOrganisationUserSummary(selected.id);
-      setUsers(result.users || []);
-      setSubscription(result.subscription || null);
+      setAccountPage(1);
+      setAccountRefreshKey((value) => value + 1);
       await load();
     } catch (error) { notify(error.message, "danger"); }
+    finally { setSaving(false); }
+  };
+
+  const beginAccountEdit = (user) => {
+    if (!selected || selected.status !== "ACTIVE" || selected.provisioningStatus !== "ACTIVE" || user.isPrimaryManager) return;
+    setShowAccountForm(false);
+    setAccount(emptyAccount);
+    setEditingAccount(user);
+    setAccountEditForm({ name: user.name, loginId: user.loginId, role: user.role });
+  };
+
+  const cancelAccountEdit = () => {
+    setEditingAccount(null);
+    setAccountEditForm(null);
+  };
+
+  const submitAccountEdit = async (event) => {
+    event.preventDefault();
+    if (!selected || !editingAccount || !accountEditForm || selected.status !== "ACTIVE" || selected.provisioningStatus !== "ACTIVE") return;
+    setSaving(true);
+    try {
+      await updateOrganisationUser(selected.id, editingAccount.id, {
+        name: accountEditForm.name,
+        loginId: accountEditForm.loginId,
+        role: accountEditForm.role,
+      });
+      cancelAccountEdit();
+      setAccountRefreshKey((value) => value + 1);
+      notify("Organisation account updated.");
+    } catch (error) { notify(error.message || "Unable to update the organisation account.", "danger"); }
     finally { setSaving(false); }
   };
 
@@ -445,8 +542,7 @@ export default function OrganisationManagement({ notify, organisationId = "", on
       const latest = await getOrganisation(selected.id).catch(() => updated);
       setSelected((current) => ({ ...current, ...latest }));
       setCodeForm(latest.slug);
-      const result = await getOrganisationUserSummary(selected.id);
-      setUsers(result.users || []);
+      setAccountRefreshKey((value) => value + 1);
       setCodeDialogOpen(false);
       setCodeConfirmation("");
       await load();
@@ -474,9 +570,7 @@ export default function OrganisationManagement({ notify, organisationId = "", on
     if (!window.confirm(`${status === "INACTIVE" ? "Deactivate" : "Activate"} ${user.loginId}?`)) return;
     try {
       await updateOrganisationUser(selected.id, user.id, { status });
-      const result = await getOrganisationUserSummary(selected.id);
-      setUsers(result.users || []);
-      setSubscription(result.subscription || null);
+      setAccountRefreshKey((value) => value + 1);
       notify(`Account ${status.toLowerCase()}.`);
     } catch (error) { notify(error.message, "danger"); }
   };
@@ -486,9 +580,7 @@ export default function OrganisationManagement({ notify, organisationId = "", on
     if (!window.confirm(`Change ${user.loginId} from ${user.role} to ${role}?`)) return;
     try {
       await updateOrganisationUser(selected.id, user.id, { role });
-      const result = await getOrganisationUserSummary(selected.id);
-      setUsers(result.users || []);
-      setSubscription(result.subscription || null);
+      setAccountRefreshKey((value) => value + 1);
       notify("Account role updated.");
     } catch (error) { notify(error.message, "danger"); }
   };
@@ -513,11 +605,9 @@ export default function OrganisationManagement({ notify, organisationId = "", on
     setSaving(true);
     try {
       await updateOrganisationUser(selected.id, editingPrimary.id, primaryForm);
-      const result = await getOrganisationUserSummary(selected.id);
-      setUsers(result.users || []);
-      setSubscription(result.subscription || null);
       setEditingPrimary(null);
       setPrimaryForm(null);
+      setAccountRefreshKey((value) => value + 1);
       notify("Primary manager profile updated.");
       await load();
     } catch (error) { notify(error.message || "Unable to update the primary manager profile.", "danger"); }
@@ -533,12 +623,13 @@ export default function OrganisationManagement({ notify, organisationId = "", on
       setSelected(refreshed);
       setCodeForm(refreshed.slug);
       notify(`${user.name} is now the primary manager.`);
-      const summary = await getOrganisationUserSummary(selected.id);
-      setUsers(summary.users || []);
-      setSubscription(summary.subscription || null);
+      setAccountRefreshKey((value) => value + 1);
       await load();
     } catch (error) { notify(error.message, "danger"); }
   };
+
+  const accountOperationsUnavailable = selected?.status !== "ACTIVE" || selected?.provisioningStatus !== "ACTIVE";
+  const accountFiltersActive = Boolean(accountSearch || accountRoleFilter || accountStatusFilter);
 
   return (
     <div style={{ display: "grid", gap: 16 }}>
@@ -604,14 +695,14 @@ export default function OrganisationManagement({ notify, organisationId = "", on
         {createdAccess.logoUploadError && <p className="org-access-note warning" role="alert">{createdAccess.logoUploadError} Open the organisation details to retry the upload.</p>}
       </Panel>}
 
-      {organisationId && (selected && detailsReady && !detailsError ? <Panel title={`${selected.name} · Organisation details`} right={<div className="org-heading-actions"><button className="lx-chip" onClick={() => onNavigate?.("/admin/organisations")}><ArrowLeft size={14} /> Organisations</button><button className="lx-chip" disabled={sendingWelcome || !selected.contactEmail || selected.status !== "ACTIVE"} onClick={resendWelcomeEmail}><Mail size={14} /> {sendingWelcome ? "Sending…" : "Resend Welcome Email"}</button><button className="lx-chip" disabled={selected.status === "INACTIVE"} onClick={() => { if (editingDetails) { setEditingDetails(false); setDetailsLogoFile(null); setDetailsLogoPreview(""); setRemoveDetailsLogo(false); } else { setDetailsForm(organisationDetailsForm(selected)); setDetailsErrors({}); setDetailsLogoFile(null); setDetailsLogoPreview(""); setRemoveDetailsLogo(false); setEditingDetails(true); } }}>{editingDetails ? "Cancel edit" : "Edit Organisation"}</button>{selected.status === "ACTIVE" && selected.provisioningStatus === "ACTIVE" && <button className="lx-btn-primary" onClick={() => { setShowAccountForm((value) => !value); setEditingDetails(false); }}><Plus size={14} /> Add account</button>}{["ACTIVE", "SUSPENDED"].includes(selected.status) && selected.provisioningStatus === "ACTIVE" && <button className="lx-chip danger" onClick={openDeactivationDialog}><Power size={14} /> Deactivate Organisation</button>}</div>}>
+      {organisationId && (selected && detailsReady && !detailsError ? <Panel title={`${selected.name} · Organisation details`} right={<div className="org-heading-actions"><button className="lx-chip" onClick={() => onNavigate?.("/admin/organisations")}><ArrowLeft size={14} /> Organisations</button><button className="lx-chip" disabled={sendingWelcome || !selected.contactEmail || selected.status !== "ACTIVE"} onClick={resendWelcomeEmail}><Mail size={14} /> {sendingWelcome ? "Sending…" : "Resend Welcome Email"}</button><button className="lx-chip" disabled={selected.status === "INACTIVE"} onClick={() => { if (editingDetails) { setEditingDetails(false); setDetailsLogoFile(null); setDetailsLogoPreview(""); setRemoveDetailsLogo(false); } else { setDetailsForm(organisationDetailsForm(selected)); setDetailsErrors({}); setDetailsLogoFile(null); setDetailsLogoPreview(""); setRemoveDetailsLogo(false); setEditingDetails(true); } }}>{editingDetails ? "Cancel edit" : "Edit Organisation"}</button>{selected.status === "ACTIVE" && selected.provisioningStatus === "ACTIVE" && <button className="lx-btn-primary" onClick={() => { setShowAccountForm(!showAccountForm); setAccount(emptyAccount); cancelAccountEdit(); setEditingDetails(false); }}><Plus size={14} /> {showAccountForm ? "Close account form" : "Create account"}</button>}{["ACTIVE", "SUSPENDED"].includes(selected.status) && selected.provisioningStatus === "ACTIVE" && <button className="lx-chip danger" onClick={openDeactivationDialog}><Power size={14} /> Deactivate Organisation</button>}</div>}>
         <div className="org-detail-summary"><span><small>Primary manager</small><strong>{selected.primaryManagerName || "Not assigned"}</strong></span><span><small>Organisation code</small><strong>{selected.slug}</strong></span><span><small>Subscription</small><strong>{statusLabel(selected.subscriptionPlanId || "silver")} · {statusLabel(selected.subscriptionStatus || "ACTIVE")}</strong></span><span><small>Business contact</small><strong>{selected.contactEmail || selected.contactPhone || "Not provided"}</strong></span><span><small>Welcome email</small><strong>{statusLabel(selected.welcomeEmailStatus)}</strong></span><span><small>Last activity</small><strong>{formatDate(selected.lastActivityAt)}</strong></span></div>
         <div className="org-info-grid">
           <section className="org-info-section"><h3>Organisation Profile</h3><div className="org-detail-logo">{selected.logoUrl ? <img src={selected.logoUrl} alt={`${selected.name} profile picture`} /> : <Building2 size={28} />}</div><InfoItem label="Display name" value={selected.name} /><InfoItem label="Organisation code" value={selected.slug} /><InfoItem label="Description" value={selected.description} /><button className="lx-chip" disabled={selected.status !== "ACTIVE" || selected.provisioningStatus !== "ACTIVE"} onClick={beginCodeChange}>Change Organisation Code</button></section>
           <section className="org-info-section"><h3>Business Contact</h3><InfoItem label="Contact person" value={selected.contactPerson} /><InfoItem label="Business contact email" value={selected.contactEmail} /><InfoItem label="Business contact phone" value={selected.contactPhone} /></section>
           <section className="org-info-section"><h3>Legal and Registration</h3><InfoItem label="Legal name" value={selected.legalName} /><InfoItem label="GST number" value={selected.gstNumber} /><InfoItem label="Registered address" value={selected.registeredAddress} /><InfoItem label="Billing address" value={selected.billingAddress} /></section>
           <section className="org-info-section"><h3>Contract Details</h3><InfoItem label="Contract number" value={selected.contractNumber} /><InfoItem label="Contract status" value={statusLabel(selected.contractStatus)} /><InfoItem label="Contract start" value={formatDate(selected.contractStartDate)} /><InfoItem label="Contract end" value={formatDate(selected.contractEndDate)} /><InfoItem label="Contract notes" value={selected.contractNotes} /></section>
-          <section className="org-info-section"><h3>System Information</h3><InfoItem label="Organisation status" value={statusLabel(selected.status)} /><InfoItem label="Provisioning status" value={statusLabel(selected.provisioningStatus)} /><InfoItem label="Primary manager status" value={statusLabel(users.find((user) => user.isPrimaryManager)?.status || "Not available")} /><InfoItem label="Created" value={formatDate(selected.createdAt)} /><InfoItem label="Deactivated at" value={formatDate(selected.deactivatedAt)} /><InfoItem label="Last updated" value={formatDate(selected.updatedAt)} /></section>
+          <section className="org-info-section"><h3>System Information</h3><InfoItem label="Organisation status" value={statusLabel(selected.status)} /><InfoItem label="Provisioning status" value={statusLabel(selected.provisioningStatus)} /><InfoItem label="Primary manager status" value={statusLabel(primaryManagerStatus || "Not available")} /><InfoItem label="Created" value={formatDate(selected.createdAt)} /><InfoItem label="Deactivated at" value={formatDate(selected.deactivatedAt)} /><InfoItem label="Last updated" value={formatDate(selected.updatedAt)} /></section>
         </div>
         {selected.status === "INACTIVE" && <p className="org-access-note warning">This organisation is deactivated. Access is disabled and its tenant records remain preserved.</p>}
         {subscription && <SubscriptionUsage subscription={subscription} />}
@@ -648,14 +739,49 @@ export default function OrganisationManagement({ notify, organisationId = "", on
           <SubscriptionFields values={detailsForm} onChange={setDetailsForm} />
           <div className="org-form-actions"><button className="lx-btn-primary" disabled={saving}>{saving ? "Saving…" : "Save details"}</button><button className="lx-chip" type="button" disabled={saving} onClick={() => { setEditingDetails(false); setDetailsLogoFile(null); setDetailsLogoPreview(""); setRemoveDetailsLogo(false); }}>Cancel</button></div>
         </form>}
-        {showAccountForm && <form onSubmit={submitAccount} className="org-account-form">
-          <Field label="Name"><input className="lx-input" value={account.name} maxLength={120} required onChange={(event) => setAccount((current) => ({ ...current, name: event.target.value }))} /></Field>
-          <Field label="Login ID"><input className="lx-input" value={account.loginId} pattern="[A-Za-z0-9._-]{3,60}" required onChange={(event) => setAccount((current) => ({ ...current, loginId: event.target.value }))} /></Field>
-          <Field label="Role"><select className="lx-input" value={account.role} onChange={(event) => setAccount((current) => ({ ...current, role: event.target.value }))}>{roles.map((role) => <option key={role}>{role}</option>)}</select></Field>
-          <Field label="Temporary password"><input className="lx-input" type="password" minLength={12} required value={account.password} onChange={(event) => setAccount((current) => ({ ...current, password: event.target.value }))} /></Field>
-          <button className="lx-btn-primary" disabled={saving}>{saving ? "Saving…" : "Create account"}</button>
-        </form>}
-        {usersLoading ? <div className="lx-empty">Loading accounts…</div> : users.length ? <div className="lx-table-wrap"><table className="lx-table responsive-cards"><thead><tr><th>Name</th><th>Login ID</th><th>Role</th><th>Status</th><th>Created</th><th>Actions</th></tr></thead><tbody>{users.map((user) => <tr key={user.id}><td data-label="Name"><strong>{user.name}</strong>{user.isPrimaryManager && <span className="primary-manager-badge"><ShieldCheck size={12} />Primary manager</span>}</td><td data-label="Login ID">{user.loginId}</td><td data-label="Role"><select className="lx-input" value={user.role} disabled={user.isPrimaryManager || selected.status === "INACTIVE"} onChange={(event) => { const role = event.target.value; event.target.value = user.role; changeUserRole(user, role); }} aria-label={`Change role for ${user.loginId}`}>{displayedRoles.map((role) => <option key={role}>{role}</option>)}</select></td><td data-label="Status"><span className={`status-chip ${user.status !== "ACTIVE" ? "muted" : ""}`}>{user.status}</span></td><td data-label="Created">{formatDate(user.createdAt)}</td><td data-label="Actions">{selected.status === "INACTIVE" ? <span className="muted">Unavailable while the organisation is deactivated.</span> : <div style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>{user.isPrimaryManager && <button className="lx-chip" onClick={() => editPrimaryProfile(user)}>Edit profile</button>}{!user.isPrimaryManager && <button className="lx-chip" onClick={() => toggleUser(user)}>{user.status === "ACTIVE" ? "Deactivate" : "Activate"}</button>}<button className="lx-chip" onClick={() => resetUserPassword(user)}>Email reset link</button>{!user.isPrimaryManager && user.status === "ACTIVE" && user.role === "MANAGER" && <button className="lx-chip" onClick={() => transferPrimaryManager(user)}>Make primary</button>}</div>}</td></tr>)}</tbody></table></div> : <div className="lx-empty">No accounts found for this organisation.</div>}
+        {showAccountForm && <AccountEditor
+          title={`Create an account in ${selected.name}`}
+          account={account}
+          onChange={setAccount}
+          onSubmit={submitAccount}
+          onCancel={() => { setShowAccountForm(false); setAccount(emptyAccount); }}
+          saving={saving}
+          roleOptions={platformAccountRoleOptions}
+          passwordMode="required"
+          loginIdNote="Sign-in identity uses this login ID together with the selected organisation code."
+          scopeNote={`This creates access only in ${selected.name}. Platform Admin is a separate system role and cannot be assigned to an organisation account.`}
+        />}
+        {editingAccount && accountEditForm && <AccountEditor
+          title={`Edit ${editingAccount.loginId} in ${selected.name}`}
+          account={accountEditForm}
+          onChange={setAccountEditForm}
+          onSubmit={submitAccountEdit}
+          onCancel={cancelAccountEdit}
+          editing
+          saving={saving}
+          roleOptions={platformAccountRoleOptions}
+          loginIdNote="Login ID changes apply only in this organisation."
+          scopeNote={`Only ${selected.name}'s account is being changed. The protected primary manager account must use the separate owner-managed workflows.`}
+        />}
+        <section className="org-accounts-section" aria-labelledby="org-accounts-title">
+          <div className="org-accounts-heading"><h3 id="org-accounts-title">Team access · {accountTotal} accounts</h3><span>{selected.name} only</span></div>
+          <AccountFilters
+            search={accountSearch}
+            role={accountRoleFilter}
+            status={accountStatusFilter}
+            onSearchChange={(value) => { setAccountPage(1); setAccountSearch(value); }}
+            onRoleChange={(value) => { setAccountPage(1); setAccountRoleFilter(value); }}
+            onStatusChange={(value) => { setAccountPage(1); setAccountStatusFilter(value); }}
+            onRefresh={() => setAccountRefreshKey((value) => value + 1)}
+            onClear={() => { setAccountSearch(""); setAccountRoleFilter(""); setAccountStatusFilter(""); setAccountPage(1); }}
+            roleOptions={platformAccountFilterRoleOptions}
+            searchLabel="Search organisation accounts"
+            refreshLabel="Refresh organisation accounts"
+          />
+          <p className="org-permission-note"><ShieldCheck size={15} /> This account list is scoped to {selected.name}. Use the organisation registry to manage accounts in another organisation. The Platform Admin owner is a separate protected system account.</p>
+          {usersLoading ? <div className="lx-empty" role="status">Loading organisation accounts…</div> : accountLoadError ? <div className="lx-empty" role="alert">{accountLoadError}<button className="lx-chip" onClick={() => setAccountRefreshKey((value) => value + 1)}>Retry</button></div> : users.length ? <div className="lx-table-wrap"><table className="lx-table responsive-cards"><thead><tr><th>Name</th><th>Login ID</th><th>Role</th><th>Status</th><th>Created</th><th>Actions</th></tr></thead><tbody>{users.map((user) => <tr key={user.id}><td data-label="Name"><strong>{user.name}</strong>{user.isPrimaryManager && <span className="primary-manager-badge"><ShieldCheck size={12} />Primary manager</span>}</td><td data-label="Login ID">{user.loginId}</td><td data-label="Role"><select className="lx-input" value={user.role} disabled={user.isPrimaryManager || accountOperationsUnavailable} onChange={(event) => { const role = event.target.value; event.target.value = user.role; changeUserRole(user, role); }} aria-label={`Change role for ${user.loginId}`}>{displayedRoles.map((role) => <option key={role}>{role}</option>)}</select></td><td data-label="Status"><span className={`status-chip ${user.status !== "ACTIVE" ? "muted" : ""}`}>{user.status}</span></td><td data-label="Created">{formatDate(user.createdAt)}</td><td data-label="Actions">{accountOperationsUnavailable ? <span className="muted">Unavailable while the organisation is not active and provisioned.</span> : <div className="org-heading-actions">{user.isPrimaryManager ? <button className="lx-chip" onClick={() => editPrimaryProfile(user)}>Edit profile</button> : <><button className="lx-chip" onClick={() => beginAccountEdit(user)}><Pencil size={13} />Edit</button><button className="lx-chip" onClick={() => toggleUser(user)}>{user.status === "ACTIVE" ? "Deactivate" : "Activate"}</button></>}<button className="lx-chip" onClick={() => resetUserPassword(user)}>Email reset link</button>{!user.isPrimaryManager && user.status === "ACTIVE" && user.role === "MANAGER" && <button className="lx-chip" onClick={() => transferPrimaryManager(user)}>Make primary</button>}</div>}</td></tr>)}</tbody></table></div> : <div className="lx-empty">{accountFiltersActive ? "No matching accounts in this organisation." : "No accounts found for this organisation."}</div>}
+          {accountPageCount > 1 && !usersLoading && !accountLoadError && <div className="org-pagination"><span>Page {accountPage} of {accountPageCount} · {accountTotal} matching accounts</span><div><button type="button" className="lx-icon-btn" disabled={accountPage <= 1} onClick={() => setAccountPage((value) => value - 1)} aria-label="Previous account page"><ChevronLeft size={16} /></button><button type="button" className="lx-icon-btn" disabled={accountPage >= accountPageCount} onClick={() => setAccountPage((value) => value + 1)} aria-label="Next account page"><ChevronRight size={16} /></button></div></div>}
+        </section>
         {editingPrimary && primaryForm && <form onSubmit={savePrimaryProfile} className="org-account-form org-primary-manager-form">
           <Field label="Primary manager name"><input className="lx-input" value={primaryForm.name} maxLength={120} required onChange={(event) => setPrimaryForm((current) => ({ ...current, name: event.target.value }))} /></Field>
           <button className="lx-btn-primary" disabled={saving}>{saving ? "Saving…" : "Save profile"}</button>

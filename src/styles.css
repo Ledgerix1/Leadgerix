@@ -424,6 +424,10 @@ button.password-visibility:not(:disabled):active { transform: translateY(-50%) s
 .org-account-form { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) auto; align-items: end; gap: 10px; margin-bottom: 16px; }
 .org-account-form .lx-label { display: grid; gap: 6px; }
 .org-account-form .org-form-divider, .org-account-form .org-form-actions, .org-form-wide { grid-column: 1 / -1; }
+.org-accounts-section { margin-top: 18px; border-top: 1px solid var(--border); padding-top: 16px; }
+.org-accounts-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.org-accounts-heading h3 { margin: 0; font: 700 13px "Inter", "Aptos", sans-serif; }
+.org-accounts-heading > span { color: var(--muted); font-size: 10px; }
 .org-provisioning-error { display: block; max-width: 230px; margin-top: 4px; color: var(--danger); white-space: normal; }
 .password-recovery-page { display: grid; min-height: 100vh; place-items: center; padding: 24px; background: radial-gradient(circle at 12% 12%, rgba(189,36,80,.18), transparent 34%), #171417; color: #f6edf1; font-family: 'Inter', system-ui, sans-serif; }
 .password-recovery-card { display: grid; width: min(100%, 440px); justify-items: center; gap: 14px; border: 1px solid rgba(255,255,255,.16); border-radius: 18px; padding: 30px; background: rgba(39,32,37,.94); box-shadow: 0 24px 70px rgba(0,0,0,.28); text-align: center; }

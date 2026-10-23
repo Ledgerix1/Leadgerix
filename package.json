@@ -23,6 +23,7 @@
     "test:profile": "node tests/profile-management.test.js",
     "test:username-availability": "node tests/username-availability.test.js",
     "test:permissions": "node tests/permissions.test.js",
+    "test:account-management": "node tests/account-management.test.js",
     "test:local-db-config": "node tests/local-db-config.test.js",
     "test:tenant-isolation": "npm run db:test:setup && node backend/tests/tenant-isolation.integration.test.js",
     "migrate:tenants": "npm run migrate:tenants --prefix backend",

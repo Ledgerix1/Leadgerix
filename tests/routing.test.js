@@ -15,6 +15,7 @@ import {
 const admin = { role: "ADMIN", isLeadgerixAdmin: true };
 const manager = { role: "MANAGER", isPrimaryManager: true, organisationId: "organisation-a" };
 const viewer = { role: "VIEWER", isPrimaryManager: false, organisationId: "organisation-b" };
+const organisationId = "2fd672a4-e7fd-45f2-9ddf-45dbda5ac800";
 
 assert.equal(normalizePathname("/organisation/profile/"), "/organisation/profile");
 assert.equal(normalizePathname("////"), "/");
@@ -45,6 +46,9 @@ assert.equal(canAccessProtectedPath("/organisation/users", manager), true);
 assert.equal(canAccessProtectedPath("/organisation/users", viewer), false);
 assert.equal(canAccessProtectedPath("/admin/organisations", manager), false);
 assert.equal(canAccessProtectedPath("/admin/organisations", admin), true);
+assert.equal(canAccessProtectedPath(`/admin/organisations/${organisationId}`, admin), true);
+assert.equal(canAccessProtectedPath(`/admin/organisations/${organisationId}`, manager), false,
+  "tenant managers cannot open platform account-management scopes for other organisations");
 
 const preserved = resolvePostLoginDestination(
   `?next=${encodeURIComponent("/organisation/profile/?tab=details#contact")}`,
