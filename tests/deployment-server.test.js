@@ -74,6 +74,18 @@ try {
   assert.equal(notFoundPage.status, 404);
   assert.match(String(notFoundPage.body), /Leadgerix app/);
 
+  const loginnPage = await request("/loginn", {
+    headers: { accept: "text/html,application/xhtml+xml" },
+  });
+  assert.equal(loginnPage.status, 404);
+  assert.match(String(loginnPage.body), /Leadgerix app/);
+
+  const nonNavigationUnknown = await request("/loginn", {
+    headers: { accept: "*/*" },
+  });
+  assert.equal(nonNavigationUnknown.status, 404);
+  assert.equal(nonNavigationUnknown.headers["Content-Type"], "application/json; charset=utf-8");
+
   const headRoute = await request("/dashboard", {
     method: "HEAD",
     headers: { accept: "text/html" },

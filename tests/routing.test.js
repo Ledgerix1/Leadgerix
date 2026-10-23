@@ -6,6 +6,8 @@ import {
   protectedViewForPath,
   resolveApplicationPath,
   resolvePostLoginDestination,
+  goBackOrHome,
+  shouldNotifyNotFoundNavigation,
   roleDashboardPath,
 } from "../src/routing.js";
 
@@ -18,6 +20,7 @@ assert.equal(normalizePathname("////"), "/");
 assert.equal(protectedViewForPath("/organisation/profile/"), "ORGANISATION_PROFILE");
 assert.deepEqual(resolveApplicationPath("/login"), { type: "login", path: "/login" });
 assert.deepEqual(resolveApplicationPath("/login/"), { type: "login", path: "/login" });
+assert.deepEqual(resolveApplicationPath("/loginn"), { type: "not-found", path: "/loginn" });
 assert.deepEqual(resolveApplicationPath("/admin/organisations/2fd672a4-e7fd-45f2-9ddf-45dbda5ac800/"), {
   type: "protected",
   path: "/admin/organisations/2fd672a4-e7fd-45f2-9ddf-45dbda5ac800",
@@ -26,6 +29,7 @@ assert.deepEqual(resolveApplicationPath("/admin/organisations/2fd672a4-e7fd-45f2
 assert.equal(resolveApplicationPath("/subscriptions/").type, "public");
 assert.equal(resolveApplicationPath("/not-a-real-page").type, "not-found");
 assert.equal(resolveApplicationPath("/organisation/profile/").view, "ORGANISATION_PROFILE");
+assert.equal(resolveApplicationPath("/profile").type, "protected");
 
 assert.equal(roleDashboardPath(admin), "/admin/organisations");
 assert.equal(roleDashboardPath(manager), "/dashboard");
@@ -61,5 +65,19 @@ assert.deepEqual(resolvePostLoginDestination(`?next=${encodeURIComponent("/missi
   reason: null,
 });
 assert.equal(createLoginPath("/organisation/profile?tab=details#contact"), "/login?next=%2Forganisation%2Fprofile%3Ftab%3Ddetails%23contact");
+
+assert.equal(shouldNotifyNotFoundNavigation("not-found", 1, null), true);
+assert.equal(shouldNotifyNotFoundNavigation("not-found", 1, 1), false, "rerenders and session restoration must not repeat the toast");
+assert.equal(shouldNotifyNotFoundNavigation("not-found", 2, 1), true, "a new navigation to a not-found page should notify again");
+assert.equal(shouldNotifyNotFoundNavigation("public", 3, null), false);
+
+let backCalls = 0;
+let fallbackDestination = "";
+assert.equal(goBackOrHome({ length: 2, back: () => { backCalls += 1; } }, (destination) => { fallbackDestination = destination; }), "back");
+assert.equal(backCalls, 1);
+assert.equal(fallbackDestination, "");
+assert.equal(goBackOrHome({ length: 1, back: () => { backCalls += 1; } }, (destination) => { fallbackDestination = destination; }), "home");
+assert.equal(backCalls, 1);
+assert.equal(fallbackDestination, "/");
 
 console.log("Routing and session destination checks passed.");

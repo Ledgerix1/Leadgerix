@@ -34,6 +34,7 @@ import { PERMISSIONS, hasPermission } from "../data/permissions";
 import useScrollReveal from "../hooks/useScrollReveal";
 import BrandLogo from "../components/BrandLogo";
 import NotificationBell from "../components/NotificationBell";
+import Toast from "../components/Toast";
 
 const pageDetails = {
   DASHBOARD: ["Good to see you", "Your inventory audit, at a glance."],
@@ -299,15 +300,6 @@ export function Panel({ title, children, right, className = "" }) {
       {(title || right) && <div className="lx-panel-heading">{title && <h2>{title}</h2>}{right}</div>}
       {children}
     </section>
-  );
-}
-
-function Toast({ toast }) {
-  const danger = toast.kind === "danger";
-  return (
-    <div className={`lx-toast ${danger ? "danger" : ""}`} role={danger ? "alert" : "status"} aria-live={danger ? "assertive" : "polite"}>
-      <span className="toast-mark">{danger ? "!" : "✓"}</span>{toast.msg}
-    </div>
   );
 }
 

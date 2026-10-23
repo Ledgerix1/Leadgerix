@@ -11,6 +11,7 @@ import {
   normalizePathname,
   pathForProtectedView,
   protectedViewForPath,
+  shouldNotifyNotFoundNavigation,
   resolveApplicationPath,
   resolvePostLoginDestination,
 } from "./routing.js";
@@ -37,6 +38,7 @@ function readLocation() {
     pathname: normalizePathname(window.location.pathname || "/"),
     search: window.location.search,
     hash: window.location.hash,
+    navigationId: 0,
   };
 }
 
@@ -47,6 +49,8 @@ function locationDestination(location) {
 export default function App() {
   const { session, login, logout, updateSession, retryRestore, loading: sessionLoading, error: sessionError } = useSession();
   const { themeName, setThemeName, theme: t } = useTheme();
+  const navigationSequence = React.useRef(0);
+  const lastNotifiedNavigation = React.useRef(null);
   const [location, setLocation] = useState(readLocation);
   const path = location.pathname;
   const [view, setView] = useState("DASHBOARD");
@@ -58,7 +62,10 @@ export default function App() {
   const notify = useCallback((msg, kind = "good") => setToast({ msg, kind }), []);
 
   useEffect(() => {
-    const updateLocation = () => setLocation(readLocation());
+    const updateLocation = () => {
+      const navigationId = ++navigationSequence.current;
+      setLocation({ ...readLocation(), navigationId });
+    };
     window.addEventListener("popstate", updateLocation);
     return () => window.removeEventListener("popstate", updateLocation);
   }, []);
@@ -83,7 +90,8 @@ export default function App() {
     const url = new URL(destination, window.location.origin);
     const target = `${url.pathname}${url.search}${url.hash}`;
     window.history[replace ? "replaceState" : "pushState"]({}, "", target);
-    setLocation({ pathname: normalizePathname(url.pathname || "/"), search: url.search, hash: url.hash });
+    const navigationId = ++navigationSequence.current;
+    setLocation({ pathname: normalizePathname(url.pathname || "/"), search: url.search, hash: url.hash, navigationId });
     const scrollBehavior = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ? "auto" : "smooth";
     if (url.hash) {
       try {
@@ -147,11 +155,21 @@ export default function App() {
   }, [toast]);
 
   const route = resolveApplicationPath(path);
+  useEffect(() => {
+    if (route.type !== "not-found") {
+      lastNotifiedNavigation.current = null;
+      return;
+    }
+    if (!shouldNotifyNotFoundNavigation(route.type, location.navigationId, lastNotifiedNavigation.current)) return;
+    lastNotifiedNavigation.current = location.navigationId;
+    notify("Not Found", "danger");
+  }, [route.type, location.navigationId, notify]);
+
   const isDashboardRoute = route.type === "protected" || route.type === "login";
   const organisationDetailsMatch = path.match(/^\/admin\/organisations\/([0-9a-f-]{36})$/i);
   if (path === "/reset-password") return <PasswordRecovery />;
   if (!isDashboardRoute) {
-    return <PublicSite path={path} session={session} sessionLoading={sessionLoading} sessionError={sessionError} onRetrySession={retryRestore} onNavigate={navigate} themeName={themeName} setThemeName={setThemeName} />;
+    return <PublicSite path={path} session={session} sessionLoading={sessionLoading} sessionError={sessionError} onRetrySession={retryRestore} onNavigate={navigate} themeName={themeName} setThemeName={setThemeName} toast={toast} />;
   }
 
   if (sessionLoading) return <LoadingScreen />;
