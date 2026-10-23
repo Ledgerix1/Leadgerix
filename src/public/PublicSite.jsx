@@ -12,7 +12,8 @@ import { calculateTotal, createCheckoutSummary, formatINR, resolveTier, validate
 import { submitPublicRequest } from "../services/publicRequests.js";
 import BrandLogo from "../components/BrandLogo.jsx";
 import PublicRequestHistory from "../components/PublicRequestHistory.jsx";
-import { roleDashboardPath } from "../routing.js";
+import Toast from "../components/Toast.jsx";
+import { goBackOrHome, roleDashboardPath } from "../routing.js";
 
 const A = ({ to, onNavigate, children, className = "", ...props }) => (
   <a href={to} className={className} onClick={(event) => {
@@ -399,11 +400,6 @@ function PlansPage({ onNavigate }) {
 }
 
 function NotFoundPage({ session, sessionLoading, sessionError, onRetrySession, onNavigate }) {
-  const goBack = () => {
-    if (window.history.length > 1) window.history.back();
-    else onNavigate("/");
-  };
-
   return <main className="public-page public-not-found-page">
     <section className="public-container public-not-found" aria-labelledby="not-found-title">
       <span className="public-eyebrow">404 · Leadgerix</span>
@@ -413,17 +409,16 @@ function NotFoundPage({ session, sessionLoading, sessionError, onRetrySession, o
       {sessionError && <p className="public-not-found-session" role="alert">We couldn't check your saved session. Retry to see the right account options.</p>}
       <div className="public-not-found-actions">
         <A to="/" onNavigate={onNavigate} className="public-button public-button-primary">Go to Home <ArrowRight size={16} /></A>
-        {!sessionLoading && !sessionError && (session
-          ? <A to={roleDashboardPath(session)} onNavigate={onNavigate} className="public-button public-button-outline">Go to Dashboard <ArrowUpRight size={16} /></A>
-          : <A to="/login" onNavigate={onNavigate} className="public-button public-button-outline">Sign In <ArrowUpRight size={16} /></A>)}
+        <A to={session ? roleDashboardPath(session) : "/dashboard"} onNavigate={onNavigate} className="public-button public-button-outline">Dashboard <ArrowUpRight size={16} /></A>
+        <A to="/login" onNavigate={onNavigate} className="public-button public-button-outline">Login <ArrowUpRight size={16} /></A>
         {sessionError && <button type="button" className="public-button public-button-outline" onClick={onRetrySession}>Retry session check</button>}
-        <button type="button" className="public-not-found-back" onClick={goBack}><ChevronLeft size={15} /> Go back</button>
+        <button type="button" className="public-not-found-back" onClick={() => goBackOrHome(window.history, onNavigate)}><ChevronLeft size={15} /> Back</button>
       </div>
     </section>
   </main>;
 }
 
-export default function PublicSite({ path, session, sessionLoading = false, sessionError = "", onRetrySession, onNavigate, themeName = "LIGHT", setThemeName = () => {} }) {
+export default function PublicSite({ path, session, sessionLoading = false, sessionError = "", onRetrySession, onNavigate, themeName = "LIGHT", setThemeName = () => {}, toast }) {
   const route = path.replace(/\/+$/, "") || "/";
   let page;
   if (route === "/" || route === "/features") page = <HomePage onNavigate={onNavigate} />;
@@ -432,5 +427,5 @@ export default function PublicSite({ path, session, sessionLoading = false, sess
   else if (route === "/help") page = <HelpPage onNavigate={onNavigate} />;
   else if (route === "/support" || route === "/complaints" || route === "/feedback") page = <RequestPage type={{ "/support": "support", "/complaints": "complaint", "/feedback": "feedback" }[route]} onNavigate={onNavigate} session={session} />;
   else page = <NotFoundPage session={session} sessionLoading={sessionLoading} sessionError={sessionError} onRetrySession={onRetrySession} onNavigate={onNavigate} />;
-  return <div className={`public-site${themeName === "DARK" ? " dark" : ""}`}><PublicNav path={route} session={session} sessionLoading={sessionLoading} sessionError={sessionError} onRetrySession={onRetrySession} onNavigate={onNavigate} themeName={themeName} setThemeName={setThemeName} />{page}<PublicFooter onNavigate={onNavigate} /></div>;
+  return <div className={`public-site${themeName === "DARK" ? " dark" : ""}`}><PublicNav path={route} session={session} sessionLoading={sessionLoading} sessionError={sessionError} onRetrySession={onRetrySession} onNavigate={onNavigate} themeName={themeName} setThemeName={setThemeName} />{page}<PublicFooter onNavigate={onNavigate} />{toast && <Toast toast={toast} />}</div>;
 }

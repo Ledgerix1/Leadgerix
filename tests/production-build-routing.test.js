@@ -53,4 +53,14 @@ const unknownPage = await request("/not-a-real-page");
 assert.equal(unknownPage.status, 404);
 assert.match(String(unknownPage.body), /<div id="root"><\/div>/);
 
+const loginnPage = await request("/loginn");
+assert.equal(loginnPage.status, 404);
+assert.match(String(loginnPage.body), /<div id="root"><\/div>/);
+
+for (const url of ["/login", "/login/", "/profile"]) {
+  const directNavigation = await request(url);
+  assert.equal(directNavigation.status, 200, `${url} should load the app when opened directly or refreshed`);
+  assert.match(String(directNavigation.body), /<div id="root"><\/div>/);
+}
+
 console.log("Production build route and asset checks passed.");

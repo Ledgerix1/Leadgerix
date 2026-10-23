@@ -36,6 +36,19 @@ export function normalizePathname(pathname = "/") {
   return withLeadingSlash.replace(/\/+$/, "") || "/";
 }
 
+export function shouldNotifyNotFoundNavigation(routeType, navigationId, lastNotifiedNavigationId) {
+  return routeType === "not-found" && navigationId !== lastNotifiedNavigationId;
+}
+
+export function goBackOrHome(history, navigate) {
+  if (history && history.length > 1 && typeof history.back === "function") {
+    history.back();
+    return "back";
+  }
+  navigate("/");
+  return "home";
+}
+
 export function protectedViewForPath(pathname) {
   const path = normalizePathname(pathname);
   return protectedViews[path] || (organisationDetailsPath.test(path) ? "ORGANISATIONS" : null);
