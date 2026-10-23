@@ -191,20 +191,40 @@ function publicUser(user) {
   return safeUser;
 }
 
+function accountSubscription(state) {
+  const limits = { managers: 5, users: 20, viewers: 20 };
+  const usage = { managers: 0, users: 0, viewers: 0 };
+  state.users.filter((item) => !item.isLeadgerixAdmin && item.status === "ACTIVE").forEach((item) => {
+    const category = item.role === "MANAGER" ? "managers" : item.role === "VIEWER" ? "viewers" : "users";
+    usage[category] += 1;
+  });
+  const remaining = Object.fromEntries(Object.keys(limits).map((category) => [category, Math.max(0, limits[category] - usage[category])]));
+  const overLimitCategories = Object.keys(limits).filter((category) => usage[category] > limits[category]);
+  return {
+    planName: "Local demo",
+    status: "ACTIVE",
+    canCreateAccounts: true,
+    limits,
+    usage,
+    remaining,
+    overLimit: overLimitCategories.length > 0,
+    overLimitCategories,
+  };
+}
+
 function notFound() {
   throw new Error("Local development API endpoint not found.");
 }
 
 export async function requestLocalApi(path, { method = "GET", body } = {}) {
-  const userCreate = path === "/users" && method === "POST";
-  const userUpdate = path.match(/^\/users\/([^/?]+)$/) && method === "PATCH" && body?.password;
-  const generatedSalt = userCreate || userUpdate ? crypto.randomUUID() : null;
-  const generatedHash = generatedSalt
-    ? await passwordDigest(body.password, generatedSalt)
-    : null;
+  const requestPath = path.split("?")[0];
+  const userCreate = requestPath === "/organisation/users" && method === "POST";
+  const accountPasswordUpdate = /^\/organisation\/users\/[^/?]+$/.test(requestPath) && method === "PATCH" && typeof body?.password === "string";
+  const needsPasswordHash = (userCreate || accountPasswordUpdate) && typeof body?.password === "string";
+  const generatedSalt = needsPasswordHash ? crypto.randomUUID() : null;
+  const generatedHash = generatedSalt ? await passwordDigest(body.password, generatedSalt) : null;
   return accessState((state) => {
     const user = requireUser(state);
-    const requestPath = path.split("?")[0];
     if (path === "/me" && method === "GET") return { user: {
       ...publicUser(user),
       phoneNumber: user.phoneNumber || null,
@@ -257,6 +277,81 @@ export async function requestLocalApi(path, { method = "GET", body } = {}) {
       return { profilePictureUrl: null };
     }
     if (path === "/inventory" && method === "GET") return { parts: state.parts, records: state.records };
+    if (requestPath === "/organisation/users" && method === "GET") {
+      if (user.role !== "MANAGER") throw new Error("Organisation manager access is required.");
+      const filters = new URLSearchParams(path.split("?")[1] || "");
+      const search = (filters.get("search") || "").trim().toLowerCase();
+      const role = filters.get("role") || "";
+      const status = filters.get("status") || "";
+      const page = Math.max(1, Number.parseInt(filters.get("page") || "1", 10) || 1);
+      const limit = Math.max(1, Math.min(100, Number.parseInt(filters.get("limit") || "25", 10) || 25));
+      const users = state.users.filter((item) => !item.isLeadgerixAdmin &&
+        (!search || `${item.name} ${item.loginId}`.toLowerCase().includes(search)) &&
+        (!role || item.role === role) && (!status || item.status === status))
+        .sort((left, right) => Number(Boolean(right.isPrimaryManager)) - Number(Boolean(left.isPrimaryManager)) || left.name.localeCompare(right.name));
+      const pageUsers = users.slice((page - 1) * limit, page * limit).map((item) => ({ ...publicUser(item), isPrimaryManager: Boolean(item.isPrimaryManager) }));
+      return { users: pageUsers, total: users.length, page, limit, subscription: accountSubscription(state) };
+    }
+    if (requestPath === "/organisation/users" && method === "POST") {
+      if (user.role !== "MANAGER") throw new Error("Organisation manager access is required.");
+      const name = typeof body?.name === "string" ? body.name.trim() : "";
+      const loginId = typeof body?.loginId === "string" ? body.loginId.trim().toLowerCase() : "";
+      const role = String(body?.role || "");
+      if (!name || name.length > 120 || !/^[a-z0-9._-]{3,60}$/i.test(loginId) || !["USER", "VIEWER"].includes(role) || typeof body?.password !== "string" || body.password.length < 12) {
+        throw new Error("Provide a valid name, login ID, permitted role, and password of at least 12 characters.");
+      }
+      if (state.users.some((item) => item.loginId.toLowerCase() === loginId)) throw new Error("Login ID already exists in this organisation.");
+      const subscription = accountSubscription(state);
+      const category = role === "VIEWER" ? "viewers" : "users";
+      if (subscription.usage[category] >= subscription.limits[category]) throw new Error(`No ${role === "VIEWER" ? "viewer" : "employee user"} seats remain in the local demo.`);
+      const now = new Date().toISOString();
+      const account = {
+        id: id(), name, loginId, role, status: "ACTIVE", passwordSalt: generatedSalt, passwordHash: generatedHash,
+        isPrimaryManager: false, createdAt: now, updatedAt: now,
+      };
+      state.users.push(account);
+      return { user: { ...publicUser(account), isPrimaryManager: false } };
+    }
+    const organisationUserMatch = requestPath.match(/^\/organisation\/users\/([^/?]+)$/);
+    if (organisationUserMatch && (method === "PATCH" || method === "DELETE")) {
+      if (user.role !== "MANAGER") throw new Error("Organisation manager access is required.");
+      const target = state.users.find((item) => item.id === decodeURIComponent(organisationUserMatch[1]) && !item.isLeadgerixAdmin);
+      if (!target) throw new Error("Account not found.");
+      if (target.id === user.id) throw new Error("You cannot manage your own account here.");
+      if (target.isPrimaryManager || (target.role === "MANAGER" && !user.isPrimaryManager)) throw new Error("Only the primary manager can manage this account.");
+      if (method === "DELETE") {
+        if (target.role === "MANAGER" && target.status === "ACTIVE" && state.users.filter((item) => !item.isLeadgerixAdmin && item.role === "MANAGER" && item.status === "ACTIVE").length <= 1) {
+          throw new Error("The final active organisation manager must remain active.");
+        }
+        target.status = "INACTIVE";
+        target.updatedAt = new Date().toISOString();
+        return { ok: true };
+      }
+      const allowed = new Set(["name", "loginId", "role", "status", "password"]);
+      if (!body || Object.keys(body).some((key) => !allowed.has(key))) throw new Error("Invalid account update.");
+      const name = body.name === undefined ? target.name : typeof body.name === "string" ? body.name.trim() : "";
+      const loginId = body.loginId === undefined ? target.loginId : typeof body.loginId === "string" ? body.loginId.trim().toLowerCase() : "";
+      const role = String(body.role ?? target.role);
+      const status = String(body.status ?? target.status);
+      if (!name || name.length > 120 || !/^[a-z0-9._-]{3,60}$/i.test(loginId) || !["MANAGER", "USER", "VIEWER"].includes(role) || !["ACTIVE", "INACTIVE"].includes(status) || (body.password !== undefined && (typeof body.password !== "string" || body.password.length < 12))) {
+        throw new Error("Check the account name, login ID, role, status, and password.");
+      }
+      if (role === "MANAGER" && !user.isPrimaryManager) throw new Error("Only the primary manager may assign manager access.");
+      if (state.users.some((item) => item.id !== target.id && item.loginId.toLowerCase() === loginId)) throw new Error("Login ID already exists in this organisation.");
+      const currentCategory = target.role === "MANAGER" ? "managers" : target.role === "VIEWER" ? "viewers" : "users";
+      const nextCategory = role === "MANAGER" ? "managers" : role === "VIEWER" ? "viewers" : "users";
+      const usage = accountSubscription(state).usage;
+      if (target.status === "ACTIVE") usage[currentCategory] = Math.max(0, usage[currentCategory] - 1);
+      if (status === "ACTIVE") usage[nextCategory] += 1;
+      const limits = accountSubscription(state).limits;
+      if (Object.keys(limits).some((category) => usage[category] > limits[category])) throw new Error("The account change exceeds local demo subscription seats.");
+      Object.assign(target, { name, loginId, role, status, updatedAt: new Date().toISOString() });
+      if (body.password !== undefined) {
+        target.passwordSalt = generatedSalt;
+        target.passwordHash = generatedHash;
+      }
+      return { user: { ...publicUser(target), isPrimaryManager: Boolean(target.isPrimaryManager) } };
+    }
     if (requestPath === "/public-requests") {
       if (!user.isLeadgerixAdmin) throw new Error("Leadgerix Admin access is required.");
       if (method === "GET") return { requests: [] };
@@ -331,47 +426,6 @@ export async function requestLocalApi(path, { method = "GET", body } = {}) {
       state.parts = body.parts.map((part) => ({ ...part, id: part.id || id(), price: Number(part.price || 0) }));
       state.records = body.records.map((record) => ({ ...record, id: record.id || id(), qty: Number(record.qty || 0), price: Number(record.price || 0), value: Number(record.value ?? Number(record.qty || 0) * Number(record.price || 0)) }));
       return { restored: true };
-    }
-    if (path.startsWith("/users") && user.role !== "MANAGER") throw new Error("You are not authorized to manage users.");
-    if ((path === "/users" || path.startsWith("/users?")) && method === "GET") {
-      const filters = new URLSearchParams(path.split("?")[1] || "");
-      const search = (filters.get("search") || "").toLowerCase();
-      const users = state.users.filter((item) =>
-        (!search || `${item.name} ${item.loginId}`.toLowerCase().includes(search)) &&
-        (!filters.get("role") || item.role === filters.get("role")) &&
-        (!filters.get("status") || item.status === filters.get("status")),
-      );
-      return { users: users.map(publicUser) };
-    }
-    if (path === "/users" && method === "POST") {
-      if (state.users.some((item) => item.loginId.toLowerCase() === body.loginId.toLowerCase())) throw new Error("Login ID already exists.");
-      const newUser = {
-        id: id(), name: body.name.trim(), loginId: body.loginId.trim(), role: body.role,
-        status: body.status || "ACTIVE", passwordSalt: generatedSalt, passwordHash: generatedHash,
-        createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
-      };
-      state.users.push(newUser);
-      return { user: publicUser(newUser) };
-    }
-    const userMatch = path.match(/^\/users\/([^/?]+)$/);
-    if (userMatch) {
-      const target = state.users.find((item) => item.id === decodeURIComponent(userMatch[1]));
-      if (!target) throw new Error("User not found.");
-      if (method === "PATCH") {
-        Object.assign(target, Object.fromEntries(Object.entries(body).filter(([, value]) => value !== undefined)));
-        if (body.password) {
-          target.passwordSalt = generatedSalt;
-          target.passwordHash = generatedHash;
-        }
-        target.updatedAt = new Date().toISOString();
-        return { user: publicUser(target) };
-      }
-      if (method === "DELETE") {
-        if (target.id === user.id) throw new Error("You cannot deactivate your own account.");
-        target.status = "INACTIVE";
-        target.updatedAt = new Date().toISOString();
-        return { user: publicUser(target) };
-      }
     }
     return notFound();
   });

@@ -68,8 +68,13 @@ export default function OrganisationUsers({ session, notify }) {
     setSaving(true);
     try {
       if (editing) {
-        await updateOrganisationAccount(editing.id, { name: form.name, loginId: form.loginId, role: form.role });
-        notify("Organisation account updated.");
+        await updateOrganisationAccount(editing.id, {
+          name: form.name,
+          loginId: form.loginId,
+          role: form.role,
+          ...(form.password ? { password: form.password } : {}),
+        });
+        notify(form.password ? "Organisation account and password updated." : "Organisation account updated.");
       } else {
         await createOrganisationAccount(form);
         notify("Account created. Share its temporary password through a secure channel.");
@@ -152,6 +157,7 @@ export default function OrganisationUsers({ session, notify }) {
             <option value="USER" disabled={!editing && !categoryAvailable("USER")}>Employee user</option><option value="VIEWER" disabled={!editing && !categoryAvailable("VIEWER")}>Viewer · read-only</option>
           </select></Field>
           {!editing && <Field label="Temporary password"><input className="lx-input" type="password" value={form.password} minLength={12} required autoComplete="new-password" onChange={(event) => setForm((current) => ({ ...current, password: event.target.value }))} /><small>At least 12 characters. Share it with the account holder securely.</small></Field>}
+          {editing && <Field label="New password (optional)"><input className="lx-input" type="password" value={form.password} minLength={12} autoComplete="new-password" onChange={(event) => setForm((current) => ({ ...current, password: event.target.value }))} /><small>Leave blank to keep the current password. Use at least 12 characters.</small></Field>}
           {!editing && !categoryAvailable(form.role) && <p className="subscription-note" role="status">No seats remain for this role in the current plan.</p>}
           <div className="org-form-actions"><button className="lx-btn-primary" disabled={saving || (!editing && !categoryAvailable(form.role))}>{saving ? "Saving…" : editing ? "Save changes" : "Create account"}</button><button type="button" className="lx-chip" disabled={saving} onClick={() => { setForm(null); setEditing(null); }}>Cancel</button></div>
         </form>

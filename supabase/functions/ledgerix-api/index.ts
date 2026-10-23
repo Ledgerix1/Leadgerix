@@ -2386,15 +2386,16 @@ async function handleTenantApi(
       }
     }
     const body = await readJsonObject(request, 6_000);
-    const allowed = new Set(["name", "loginId", "role", "status"]);
+    const allowed = new Set(["name", "loginId", "role", "status", "password"]);
     if (!body || Object.keys(body).some((key) => !allowed.has(key))) return failure(request, 400, "Invalid account update.");
     const name = body.name === undefined ? target.name : typeof body.name === "string" ? body.name.trim() : "";
     const loginId = body.loginId === undefined ? target.login_id : typeof body.loginId === "string" ? body.loginId.trim().toLowerCase() : "";
     const nextRole = String(body.role ?? target.role);
     const nextStatus = String(body.status ?? target.status);
+    const password = body.password === undefined ? null : typeof body.password === "string" ? body.password : "";
     const roleAllowed = roles.includes(nextRole as typeof roles[number]) &&
       canManageOrganisationAccountTarget(membership, actor.role, target, nextRole);
-    if (!name || name.length > 120 || !isValidLoginId(loginId) || !roleAllowed || !["ACTIVE", "INACTIVE"].includes(nextStatus)) return failure(request, 400, "Check the account name, login ID, role, and status.");
+    if (!name || name.length > 120 || !isValidLoginId(loginId) || !roleAllowed || !["ACTIVE", "INACTIVE"].includes(nextStatus) || (password !== null && password.length < 12)) return failure(request, 400, "Check the account name, login ID, role, status, and password.");
     if (!membership.is_primary_manager && (target.role === "MANAGER" || nextRole === "MANAGER")) return failure(request, 403, "Only the primary manager may change manager accounts or roles.");
     let authRevert: Record<string, any> | null = null;
     try {
@@ -2412,12 +2413,13 @@ async function handleTenantApi(
         if (lockedTarget.auth_user_id === authUserId) return { error: { status: 400, message: "You cannot deactivate your own account." } };
         const lockedRole = String(body.role ?? lockedTarget.role);
         const lockedStatus = String(body.status ?? lockedTarget.status);
+        const lockedPassword = body.password === undefined ? null : typeof body.password === "string" ? body.password : "";
         const lockedName = body.name === undefined ? lockedTarget.name : typeof body.name === "string" ? body.name.trim() : "";
         const lockedLoginId = body.loginId === undefined ? lockedTarget.login_id : typeof body.loginId === "string" ? body.loginId.trim().toLowerCase() : "";
         const lockedRoleAllowed = roles.includes(lockedRole as typeof roles[number]) &&
           canManageOrganisationAccountTarget(membership, actor.role, lockedTarget, lockedRole);
-        if (!lockedName || lockedName.length > 120 || !isValidLoginId(lockedLoginId) || !lockedRoleAllowed || !["ACTIVE", "INACTIVE"].includes(lockedStatus)) {
-          return { error: { status: 400, message: "Check the account name, login ID, role, and status." } };
+        if (!lockedName || lockedName.length > 120 || !isValidLoginId(lockedLoginId) || !lockedRoleAllowed || !["ACTIVE", "INACTIVE"].includes(lockedStatus) || (lockedPassword !== null && lockedPassword.length < 12)) {
+          return { error: { status: 400, message: "Check the account name, login ID, role, status, and password." } };
         }
         if (!membership.is_primary_manager && (lockedTarget.role === "MANAGER" || lockedRole === "MANAGER")) {
           return { error: { status: 403, message: "Only the primary manager may change manager accounts or roles." } };
@@ -2446,6 +2448,7 @@ async function handleTenantApi(
           email: loginEmail(lockedLoginId, organisation.slug),
           ban_duration: lockedStatus === "ACTIVE" ? "none" : "876000h",
           user_metadata: { login_id: lockedLoginId, name: lockedName, organisation_slug: organisation.slug },
+          ...(lockedPassword === null ? {} : { password: lockedPassword }),
         });
         if (authUpdate.error) return { error: { status: 400, message: "Unable to update the authentication account." } };
         authRevert = lockedTarget;
@@ -2453,7 +2456,7 @@ async function handleTenantApi(
           where id=${lockedTarget.id} returning id,name,login_id,role,status,created_at,updated_at`;
         await tx`update platform.organisation_memberships set login_id=${lockedLoginId}
           where organisation_id=${organisation.id} and user_id=${lockedTarget.id}`;
-        const action = lockedStatus !== lockedTarget.status ? `USER_${lockedStatus}` : lockedRole !== lockedTarget.role ? "ROLE_CHANGED" : "USER_UPDATED";
+        const action = lockedStatus !== lockedTarget.status ? `USER_${lockedStatus}` : lockedRole !== lockedTarget.role ? "ROLE_CHANGED" : lockedPassword !== null ? "PASSWORD_CHANGED" : "USER_UPDATED";
         await log(tx, action, "USER", lockedTarget.id, `Updated account ${lockedLoginId}.`);
         await recordPlatformAudit(tx, authUserId, organisation.id, action, "USER", lockedTarget.id, "Updated an organisation account.", { role: lockedRole, status: lockedStatus });
         return { user };
@@ -2705,167 +2708,6 @@ async function handleTenantApi(
     }
   }
 
-  if (path === "/users" && method === "GET") {
-    if (!canManageTenant) return failure(request, 403, "Organisation manager access is required.");
-    const search = (url.searchParams.get("search") ?? "").trim().slice(0, 120);
-    const role = url.searchParams.get("role") ?? "";
-    const status = url.searchParams.get("status") ?? "";
-    if ((role && !roles.includes(role as typeof roles[number])) || (status && !["ACTIVE", "INACTIVE"].includes(status))) return failure(request, 400, "Invalid user filter.");
-    try {
-      const users = await tenant(async (tx) => await tx`
-        select id, name, login_id, role, status, created_at, updated_at from users
-        where (${search} = '' or name ilike ${`%${search}%`} or login_id ilike ${`%${search}%`})
-          and (${role} = '' or role::text=${role}) and (${status} = '' or status::text=${status}) order by name
-      `);
-      return response(request, { users: users.map(publicUser) });
-    } catch {
-      return failure(request, 500, "Unable to list users.");
-    }
-  }
-  if (path === "/users" && method === "POST") {
-    if (!canManageTenant) return failure(request, 403, "Organisation manager access is required.");
-    const body = await readJsonObject(request, 8_000);
-    const loginId = typeof body?.loginId === "string" ? body.loginId.trim().toLowerCase() : "";
-    const name = typeof body?.name === "string" ? body.name.trim() : "";
-    const password = typeof body?.password === "string" ? body.password : "";
-    const role = body?.role;
-    const requestedStatus = body?.status === "INACTIVE" ? "INACTIVE" : "ACTIVE";
-    if (!isValidLoginId(loginId) || !name || name.length > 120 || password.length < 8 || !roles.includes(role as typeof roles[number]) || (body?.status !== undefined && !["ACTIVE", "INACTIVE"].includes(String(body.status)))) return failure(request, 400, "Provide a valid name, login ID, tenant role, and password of at least 8 characters.");
-    const { data: authResult, error: authError } = await supabaseAdmin!.auth.admin.createUser({ email: loginEmail(loginId, organisation.slug), password, email_confirm: true, user_metadata: { login_id: loginId, name, organisation_slug: organisation.slug } });
-    if (authError || !authResult.user) return failure(request, 409, "Unable to create account. Check that the login ID is unique.");
-    try {
-      if (requestedStatus === "INACTIVE") {
-        const banResult = await supabaseAdmin!.auth.admin.updateUserById(authResult.user.id, { ban_duration: "876000h" });
-        if (banResult.error) throw new Error("Unable to deactivate authentication account.");
-      }
-      const result = await tenant(async (tx) => {
-        const [lockedOrg] = await tx`select status, provisioning_status, subscription_plan_id, subscription_status,
-          subscription_entitlements from platform.organisations where id=${organisation.id} for update`;
-        if (!lockedOrg || lockedOrg.status !== "ACTIVE" || lockedOrg.provisioning_status !== "ACTIVE") {
-          return { denied: { code: "ORGANISATION_INACTIVE", message: "This organisation is not active for account provisioning." } };
-        }
-        const usage = await activeAccountUsage(tx);
-        const assessment = requestedStatus === "ACTIVE"
-          ? assessSubscriptionCapacity({ planId: lockedOrg.subscription_plan_id, customEntitlements: lockedOrg.subscription_entitlements ?? undefined, subscriptionStatus: lockedOrg.subscription_status, usage, role: String(role) })
-          : assessProspectiveUsage({ planId: lockedOrg.subscription_plan_id, customEntitlements: lockedOrg.subscription_entitlements ?? undefined, subscriptionStatus: lockedOrg.subscription_status, usage });
-        if (!assessment.allowed) return { denied: assessment };
-        const [created] = await tx`insert into users(auth_user_id,name,login_id,role,status,password_hash)
-          values(${authResult.user.id},${name},${loginId},${role},${requestedStatus},null)
-          returning id,name,login_id,role,status,created_at,updated_at`;
-        await tx`select set_config('app.provisioned_auth_user_id', ${authResult.user.id}, true)`;
-        await tx`insert into platform.organisation_memberships(auth_user_id,organisation_id,user_id,login_id)
-          values(${authResult.user.id},${organisation.id},${created.id},${loginId})`;
-        await log(tx, "USER_CREATED", "USER", created.id, `Created user ${loginId}.`);
-        return { user: created };
-      });
-      if (result.denied) {
-        await supabaseAdmin!.auth.admin.deleteUser(authResult.user.id).catch(() => undefined);
-        if (String(result.denied.code).startsWith("SUBSCRIPTION_")) return subscriptionFailure(request, result.denied);
-        return failure(request, 409, result.denied.message);
-      }
-      return response(request, { user: publicUser(result.user) }, 201);
-    } catch (error) {
-      await supabaseAdmin!.auth.admin.deleteUser(authResult.user.id).catch(() => undefined);
-      const pgError = error as { code?: string };
-      return failure(request, pgError.code === "23505" ? 409 : 500, pgError.code === "23505" ? "Login ID already exists." : "Unable to create user.");
-    }
-  }
-
-  const userMatch = path.match(/^\/users\/([0-9a-f-]{36})$/i);
-  if (userMatch && method === "PATCH") {
-    if (!canManageTenant) return failure(request, 403, "Organisation manager access is required.");
-    const body = await readJsonObject(request, 8_000);
-    if (!body) return failure(request, 400, "Invalid user update.");
-    let authRevert: Record<string, any> | null = null;
-    try {
-      const outcome = await tenant(async (tx) => {
-        const [lockedOrg] = await tx`select status, provisioning_status, subscription_plan_id, subscription_status,
-          subscription_entitlements from platform.organisations where id=${organisation.id} for update`;
-        if (!lockedOrg || lockedOrg.status !== "ACTIVE" || lockedOrg.provisioning_status !== "ACTIVE") {
-          return { error: { status: 409, message: "This organisation is not active for account changes." } };
-        }
-        const [target] = await tx`select u.id,u.auth_user_id,u.name,u.login_id,u.role,u.status,m.is_primary_manager
-          from users u left join platform.organisation_memberships m on m.organisation_id=${organisation.id} and m.user_id=u.id
-          where u.id=${userMatch[1]} for update of u`;
-        if (!target?.auth_user_id) return { error: { status: 404, message: "User not found or not linked to authentication." } };
-        if (target.is_primary_manager) return { error: { status: 400, message: "The primary manager is protected from organisation-level account changes." } };
-        const nextRole = String(body.role ?? target.role);
-        const nextStatus = String(body.status ?? target.status);
-        if (!roles.includes(nextRole as typeof roles[number]) || !["ACTIVE", "INACTIVE"].includes(nextStatus)) return { error: { status: 400, message: "Invalid role or status." } };
-        if (target.auth_user_id === authUserId && (nextRole !== "MANAGER" || nextStatus !== "ACTIVE")) return { error: { status: 400, message: "You cannot disable or remove your own manager access." } };
-        if (target.role === "MANAGER" && target.status === "ACTIVE" && (nextRole !== "MANAGER" || nextStatus !== "ACTIVE")) {
-          const [count] = await tx`select count(*)::integer as count from users where role='MANAGER' and status='ACTIVE' and auth_user_id is not null`;
-          if (count.count <= 1) return { error: { status: 400, message: "The final active organisation manager must remain active." } };
-        }
-        const loginId = body.loginId === undefined ? target.login_id : String(body.loginId).trim().toLowerCase();
-        const name = body.name === undefined ? target.name : String(body.name).trim();
-        const password = body.password === undefined ? null : String(body.password);
-        if (!isValidLoginId(loginId) || !name || name.length > 120 || (password !== null && password.length < 8)) return { error: { status: 400, message: "Check the account name, login ID, and password." } };
-        const seatChange = (target.status !== "ACTIVE" && nextStatus === "ACTIVE") ||
-          (target.status === "ACTIVE" && nextStatus === "ACTIVE" && nextRole !== target.role);
-        if (seatChange) {
-          const usage = await activeAccountUsage(tx);
-          if (target.status === "ACTIVE") {
-            const previousCategory = target.role === "MANAGER" ? "managers" : target.role === "USER" ? "users" : "viewers";
-            usage[previousCategory] = Math.max(0, usage[previousCategory] - 1);
-          }
-          if (nextStatus === "ACTIVE") {
-            const nextCategory = nextRole === "MANAGER" ? "managers" : nextRole === "USER" ? "users" : "viewers";
-            usage[nextCategory] += 1;
-          }
-          const capacity = assessProspectiveUsage({ planId: lockedOrg.subscription_plan_id, customEntitlements: lockedOrg.subscription_entitlements ?? undefined, subscriptionStatus: lockedOrg.subscription_status, usage });
-          if (!capacity.allowed) return { denied: capacity };
-        }
-        const authUpdates: Record<string, unknown> = { email: loginEmail(loginId, organisation.slug), ban_duration: nextStatus === "ACTIVE" ? "none" : "876000h", user_metadata: { login_id: loginId, name, organisation_slug: organisation.slug } };
-        if (password !== null) authUpdates.password = password;
-        const authUpdate = await supabaseAdmin!.auth.admin.updateUserById(target.auth_user_id, authUpdates);
-        if (authUpdate.error) return { error: { status: 400, message: "Unable to update authentication account." } };
-        authRevert = target;
-        const [updated] = await tx`update users set name=${name}, login_id=${loginId}, role=${nextRole}, status=${nextStatus}
-          where id=${target.id} returning id,name,login_id,role,status,created_at,updated_at`;
-        await tx`update platform.organisation_memberships set login_id=${loginId} where auth_user_id=${target.auth_user_id}`;
-        const action = nextStatus !== target.status ? `USER_${nextStatus}` : nextRole !== target.role ? "ROLE_CHANGED" : password ? "PASSWORD_CHANGED" : "USER_UPDATED";
-        await log(tx, action, "USER", target.id, `Updated user ${loginId}.`);
-        return { user: updated };
-      });
-      if (outcome.error) return failure(request, outcome.error.status, outcome.error.message);
-      if (outcome.denied) return subscriptionFailure(request, outcome.denied);
-      return response(request, { user: publicUser(outcome.user) });
-    } catch (error) {
-      if (authRevert) await supabaseAdmin!.auth.admin.updateUserById(authRevert.auth_user_id, {
-        email: loginEmail(authRevert.login_id, organisation.slug),
-        ban_duration: authRevert.status === "ACTIVE" ? "none" : "876000h",
-        user_metadata: { login_id: authRevert.login_id, name: authRevert.name, organisation_slug: organisation.slug },
-      });
-      const pgError = error as { code?: string };
-      if (pgError.code === "23505") return failure(request, 409, "Login ID already exists in this organisation.");
-      return failure(request, 400, "Unable to update user.");
-    }
-  }
-  if (userMatch && method === "DELETE") {
-    if (!canManageTenant) return failure(request, 403, "Organisation manager access is required.");
-    const target = await tenant(async (tx) => {
-      const [user] = await tx`select u.id,u.auth_user_id,u.role,u.status,u.login_id,m.is_primary_manager
-        from users u left join platform.organisation_memberships m
-          on m.organisation_id=${organisation.id} and m.user_id=u.id where u.id=${userMatch[1]}`;
-      return user ?? null;
-    }).catch(() => null);
-    if (!target) return failure(request, 404, "User not found.");
-    if (target.is_primary_manager) return failure(request, 400, "The primary manager is protected from organisation-level deletion or deactivation.");
-    if (target.auth_user_id === authUserId) return failure(request, 400, "You cannot deactivate your own account.");
-    if (target.role === "MANAGER" && target.status === "ACTIVE") {
-      const [count] = await tenant(async (tx) => await tx`select count(*)::integer as count from users where role='MANAGER' and status='ACTIVE' and auth_user_id is not null`);
-      if (count.count <= 1) return failure(request, 400, "The final active organisation manager cannot be deactivated.");
-    }
-    const authUpdate = await supabaseAdmin!.auth.admin.updateUserById(target.auth_user_id, { ban_duration: "876000h" });
-    if (authUpdate.error) return failure(request, 400, "Unable to deactivate authentication account.");
-    await tenant(async (tx) => {
-      await tx`update users set status='INACTIVE' where id=${target.id}`;
-      await log(tx, "USER_DEACTIVATED", "USER", target.id, `Deactivated user ${target.login_id}.`);
-    });
-    return response(request, { ok: true });
-  }
-
   return failure(request, 404, "API route not found.");
 }
 
@@ -3046,9 +2888,6 @@ async function main(request: Request) {
     }
     if (path.startsWith("/notifications")) return await handleNotificationApi(request, authResult.user.id, identity, path);
     if (path.startsWith("/organisation/")) {
-      return await handleTenantApi(request, authResult.user.id, identity, url, path);
-    }
-    if (path === "/users" || path.startsWith("/users/")) {
       return await handleTenantApi(request, authResult.user.id, identity, url, path);
     }
     if (identity.organisation.schema_name !== "public") {
@@ -3381,149 +3220,6 @@ async function main(request: Request) {
       console.error("Unable to restore inventory:", error.message);
       return failure(request, 400, "Unable to restore backup.");
     }
-    return response(request, { ok: true });
-  }
-
-  if (path === "/users" && method === "GET") {
-    if (!isManager) return failure(request, 403, "Organisation manager access is required.");
-    let query = supabaseAdmin
-      .from("users")
-      .select("id, auth_user_id, name, login_id, role, status, created_at, updated_at")
-      .not("auth_user_id", "is", null)
-      .order("name");
-    const search = url.searchParams.get("search")?.trim();
-    const role = url.searchParams.get("role");
-    const status = url.searchParams.get("status");
-    if (search) {
-      const safeSearch = search.slice(0, 120).replace(/[(),]/g, "");
-      query = query.or(`name.ilike.%${safeSearch}%,login_id.ilike.%${safeSearch}%`);
-    }
-    if (role) query = query.eq("role", role);
-    if (status) query = query.eq("status", status);
-    const { data, error } = await query;
-    if (error) return failure(request, 500, "Unable to list users.");
-    return response(request, { users: data.map(publicUser) });
-  }
-  if (path === "/users" && method === "POST") {
-    if (!isManager) return failure(request, 403, "Organisation manager access is required.");
-    const body = await request.json();
-    const loginId = String(body.loginId ?? "").trim().toLowerCase();
-    const name = String(body.name ?? "").trim();
-    const password = String(body.password ?? "");
-    const role = body.role;
-    if (!isValidLoginId(loginId) || !name || name.length > 120 || password.length < 8 || !roles.includes(role)) {
-      return failure(request, 400, "Provide a valid name, login ID, role, and password of at least 8 characters.");
-    }
-    const { data: authResult, error: authError } = await supabaseAdmin.auth.admin.createUser({
-      email: loginEmail(loginId),
-      password,
-      email_confirm: true,
-      user_metadata: { login_id: loginId, name },
-    });
-    if (authError) return failure(request, 409, "Unable to create account. Check that the login ID is unique.");
-    const { data, error } = await supabaseAdmin
-      .from("users")
-      .insert({
-        auth_user_id: authResult.user.id,
-        name,
-        login_id: loginId,
-        role,
-        status: body.status === "INACTIVE" ? "INACTIVE" : "ACTIVE",
-        password_hash: null,
-      })
-      .select("id, auth_user_id, name, login_id, role, status, created_at, updated_at")
-      .single();
-    if (error) {
-      await supabaseAdmin.auth.admin.deleteUser(authResult.user.id);
-      return failure(request, error.code === "23505" ? 409 : 500, "Unable to create user profile.");
-    }
-    return response(request, { user: publicUser(data) }, 201);
-  }
-
-  const userMatch = path.match(/^\/users\/([0-9a-f-]+)$/i);
-  if (userMatch && method === "PATCH") {
-    if (!isManager) return failure(request, 403, "Organisation manager access is required.");
-    const body = await request.json();
-    const { data: target, error: targetError } = await supabaseAdmin
-      .from("users")
-      .select("id, auth_user_id, name, login_id, role, status")
-      .eq("id", userMatch[1])
-      .maybeSingle();
-    if (targetError || !target?.auth_user_id) return failure(request, 404, "User not found or not linked to Supabase Auth.");
-    const nextRole = body.role ?? target.role;
-    const nextStatus = body.status ?? target.status;
-    if (!roles.includes(nextRole) || !["ACTIVE", "INACTIVE"].includes(nextStatus)) {
-      return failure(request, 400, "Invalid role or status.");
-    }
-    if (target.auth_user_id === authResult.user.id && (nextRole !== "MANAGER" || nextStatus !== "ACTIVE")) {
-      return failure(request, 400, "You cannot disable or remove your own manager access.");
-    }
-    if (target.role === "MANAGER" && target.status === "ACTIVE" && (nextRole !== "MANAGER" || nextStatus !== "ACTIVE")) {
-      const { count, error } = await supabaseAdmin
-        .from("users")
-        .select("id", { count: "exact", head: true })
-        .eq("role", "MANAGER")
-        .eq("status", "ACTIVE")
-        .not("auth_user_id", "is", null);
-      if (error) return failure(request, 500, "Unable to verify active organisation managers.");
-      if ((count ?? 0) <= 1) return failure(request, 400, "The final active organisation manager must remain active.");
-    }
-    const updates: Record<string, unknown> = { role: nextRole, status: nextStatus };
-    if (body.name !== undefined) {
-      const name = String(body.name).trim();
-      if (!name || name.length > 120) return failure(request, 400, "Name must be between 1 and 120 characters.");
-      updates.name = name;
-    }
-    if (body.loginId !== undefined) {
-      if (!isValidLoginId(body.loginId)) return failure(request, 400, "Invalid login ID.");
-      updates.login_id = body.loginId.trim().toLowerCase();
-    }
-    const authUpdates: Record<string, unknown> = {};
-    if (body.loginId !== undefined) authUpdates.email = loginEmail(String(updates.login_id));
-    if (body.password !== undefined) {
-      if (String(body.password).length < 8) return failure(request, 400, "Password must be at least 8 characters.");
-      authUpdates.password = body.password;
-    }
-    if (updates.name !== undefined || updates.login_id !== undefined) {
-      authUpdates.user_metadata = { login_id: updates.login_id ?? target.login_id, name: updates.name ?? target.name };
-    }
-    if (Object.keys(authUpdates).length) {
-      const { error } = await supabaseAdmin.auth.admin.updateUserById(target.auth_user_id, authUpdates);
-      if (error) return failure(request, 400, "Unable to update Supabase Auth account.");
-    }
-    const { data, error } = await supabaseAdmin
-      .from("users")
-      .update(updates)
-      .eq("id", target.id)
-      .select("id, auth_user_id, name, login_id, role, status, created_at, updated_at")
-      .single();
-    if (error) return failure(request, error.code === "23505" ? 409 : 400, "Unable to update user.");
-    return response(request, { user: publicUser(data) });
-  }
-  if (userMatch && method === "DELETE") {
-    if (!isManager) return failure(request, 403, "Organisation manager access is required.");
-    const { data: target, error } = await supabaseAdmin
-      .from("users")
-      .select("id, auth_user_id, role, status")
-      .eq("id", userMatch[1])
-      .maybeSingle();
-    if (error || !target) return failure(request, 404, "User not found.");
-    if (target.auth_user_id === authResult.user.id) return failure(request, 400, "You cannot deactivate your own account.");
-    if (target.role === "MANAGER" && target.status === "ACTIVE") {
-      const { count, error: countError } = await supabaseAdmin
-        .from("users")
-        .select("id", { count: "exact", head: true })
-        .eq("role", "MANAGER")
-        .eq("status", "ACTIVE")
-        .not("auth_user_id", "is", null);
-      if (countError) return failure(request, 500, "Unable to verify active organisation managers.");
-      if ((count ?? 0) <= 1) return failure(request, 400, "The final active organisation manager cannot be deactivated.");
-    }
-    const { error: updateError } = await supabaseAdmin
-      .from("users")
-      .update({ status: "INACTIVE" })
-      .eq("id", target.id);
-    if (updateError) return failure(request, 400, "Unable to deactivate user.");
     return response(request, { ok: true });
   }
 

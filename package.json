@@ -10,6 +10,7 @@
     "start": "node server.js",
     "test:pricing": "node tests/pricing.test.js",
     "test:routing": "node tests/routing.test.js",
+    "test:navigation": "node tests/navigation.test.js",
     "test:not-found-ui": "node tests/not-found-ui.test.js",
     "test:session-restore": "node tests/session-restore.test.js",
     "test:public-request-history": "node tests/public-request-history.test.js",

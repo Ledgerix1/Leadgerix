@@ -27,7 +27,6 @@ import PartMaster from "../pages/PartMaster";
 import Locations from "../pages/Locations";
 import SearchParts from "../pages/SearchParts";
 import Backup from "../pages/Backup";
-import UserManagement from "../pages/UserManagement";
 import PublicRequests from "../pages/PublicRequests";
 import OrganisationManagement from "../pages/OrganisationManagement";
 import { PERMISSIONS, hasPermission } from "../data/permissions";
@@ -44,7 +43,6 @@ const pageDetails = {
   LOCATIONS: ["Locations", "Explore counted inventory, grouped by location."],
   SEARCH: ["Find a part", "Look up part details and its counting history."],
   BACKUP: ["Data & backup", "Keep your shared inventory safe and portable."],
-  USERS: ["Team access", "Manage the people who work in Leadgerix."],
   PUBLIC_FEEDBACK: ["Complaints & feedback", "Review and manage the latest feedback and complaint tickets."],
   PUBLIC_ENQUIRIES: ["Enquiries", "Review and manage contact enquiries and support requests."],
   ORGANISATIONS: ["Organisations", "Manage tenant accounts and provisioning for Leadgerix."],
@@ -92,7 +90,6 @@ export default function Dashboard({
     LOCATIONS: PERMISSIONS.LOCATIONS_VIEW,
     SEARCH: PERMISSIONS.SEARCH_VIEW,
     BACKUP: PERMISSIONS.BACKUP_EXPORT,
-    USERS: PERMISSIONS.USERS_MANAGE,
     PUBLIC_FEEDBACK: PERMISSIONS.PUBLIC_REQUESTS_MANAGE,
     PUBLIC_ENQUIRIES: PERMISSIONS.PUBLIC_REQUESTS_MANAGE,
     ORGANISATIONS: PERMISSIONS.ORGANISATIONS_MANAGE,
@@ -180,9 +177,6 @@ export default function Dashboard({
             <Backup parts={parts} records={records} onRestoreBackup={onRestoreBackup}
               canRestore={session.role === "MANAGER"} notify={notify} />
           )}
-          {!unauthorizedView && view === "USERS" && can(PERMISSIONS.USERS_MANAGE) && (
-            <UserManagement session={session} notify={notify} />
-          )}
           {!unauthorizedView && view === "PUBLIC_FEEDBACK" && can(PERMISSIONS.PUBLIC_REQUESTS_MANAGE) && (
             <PublicRequests group="complaints-feedback" notify={notify} />
           )}
@@ -218,7 +212,6 @@ function Sidebar({ view, setView, role, isLeadgerixAdmin, canManageOrganisationU
     { id: "BACKUP", label: "Backup", icon: DatabaseBackup, permission: PERMISSIONS.BACKUP_EXPORT },
     { id: "PUBLIC_FEEDBACK", label: "Complaints & feedback", icon: MessageSquare, permission: PERMISSIONS.PUBLIC_REQUESTS_MANAGE },
     { id: "PUBLIC_ENQUIRIES", label: "Enquiries", icon: Mail, permission: PERMISSIONS.PUBLIC_REQUESTS_MANAGE },
-    { id: "USERS", label: "Leadgerix management", icon: Users, permission: PERMISSIONS.USERS_MANAGE },
     { id: "ORGANISATIONS", label: "Organisations", icon: Building2, permission: PERMISSIONS.ORGANISATIONS_MANAGE },
     { id: "PLATFORM_ACTIVITY", label: "Activity monitoring", icon: Activity, permission: PERMISSIONS.ORGANISATIONS_MANAGE },
     { id: "ORGANISATION_USERS", label: "User management", icon: Users },
@@ -253,7 +246,7 @@ function TopBar({ session, themeName, setThemeName, onLogout, view, onMenu, coll
   const titles = {
     DASHBOARD: "Overview", COUNTING: "New count", LIVESHEET: "Counting activity",
     PARTMASTER: "Catalog", LOCATIONS: "By location", SEARCH: "Part lookup",
-    BACKUP: "Backup", USERS: "Team",
+    BACKUP: "Backup",
     PUBLIC_FEEDBACK: "Complaints & feedback", PUBLIC_ENQUIRIES: "Enquiries",
     ORGANISATIONS: "Organisation administration",
     PLATFORM_ACTIVITY: "Activity monitoring",
