@@ -12,6 +12,11 @@ import {
   validateOrganisationDeactivation,
   validateOrganisationProfile,
 } from "../_shared/organisationAdmin.js";
+import {
+  hasOrganisationAccountListOptions,
+  ORGANISATION_ACCOUNT_ROLES,
+  parseOrganisationAccountFilters,
+} from "../_shared/accountManagement.js";
 import { MAX_PROFILE_PICTURE_BYTES, normalizeOrganisationUsername, validateMyProfile } from "../_shared/userProfile.js";
 import {
   ACCOUNT_CATEGORIES,
@@ -64,7 +69,7 @@ const allowedOrigins = new Set([
 ]);
 
 const loginEmail = authEmailForLogin;
-const roles = ["MANAGER", "USER", "VIEWER"] as const;
+const roles = ORGANISATION_ACCOUNT_ROLES;
 
 const organisationIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -1880,6 +1885,9 @@ async function handlePlatformAdmin(request: Request, authUserId: string, url: UR
         return response(request, { organisation: publicOrganisation(result) });
       }
       if (accountRoute && method === "GET") {
+        const filters = parseOrganisationAccountFilters(url.searchParams);
+        if (!filters) return failure(request, 400, "Invalid organisation account filters.");
+        const usePagination = hasOrganisationAccountListOptions(url.searchParams);
         const result = await withPlatformAdmin(authUserId, async (tx) => {
           const [org] = await tx`select id, schema_name, status, provisioning_status, subscription_plan_id,
             subscription_status, subscription_entitlements from platform.organisations where id=${organisationId}`;
@@ -1889,14 +1897,41 @@ async function handlePlatformAdmin(request: Request, authUserId: string, url: UR
           if (!tenantTables?.users_table || org.provisioning_status !== "ACTIVE") return { ready: false, users: [] };
           await tx`select set_config('app.organisation_id', ${organisationId}, true),
             set_config('search_path', ${`pg_catalog, ${org.schema_name}, public`}, true)`;
-          const users = await tx`select u.id, u.name, u.login_id, u.role, u.status, u.created_at, u.updated_at,
-            m.is_primary_manager from users u left join platform.organisation_memberships m
-            on m.organisation_id=${organisationId} and m.user_id=u.id order by u.name`;
-          return { ready: true, users, subscription: publicSubscription(org, await activeAccountUsage(tx)) };
+          const users = usePagination
+            ? await tx`select u.id, u.name, u.login_id, u.role, u.status, u.created_at, u.updated_at,
+                m.is_primary_manager from users u left join platform.organisation_memberships m
+                on m.organisation_id=${organisationId} and m.user_id=u.id
+                where (${filters.search}='' or u.name ilike ${`%${filters.search}%`} or u.login_id ilike ${`%${filters.search}%`})
+                  and (${filters.role}='' or u.role::text=${filters.role}) and (${filters.status}='' or u.status::text=${filters.status})
+                order by m.is_primary_manager desc, u.name, u.id limit ${filters.limit} offset ${(filters.page - 1) * filters.limit}`
+            : await tx`select u.id, u.name, u.login_id, u.role, u.status, u.created_at, u.updated_at,
+                m.is_primary_manager from users u left join platform.organisation_memberships m
+                on m.organisation_id=${organisationId} and m.user_id=u.id order by m.is_primary_manager desc, u.name, u.id`;
+          const [count] = await tx`select count(*)::integer as total from users u
+            where (${filters.search}='' or u.name ilike ${`%${filters.search}%`} or u.login_id ilike ${`%${filters.search}%`})
+              and (${filters.role}='' or u.role::text=${filters.role}) and (${filters.status}='' or u.status::text=${filters.status})`;
+          const [primaryManager] = await tx`select u.status from users u join platform.organisation_memberships m
+            on m.organisation_id=${organisationId} and m.user_id=u.id where m.is_primary_manager limit 1`;
+          return {
+            ready: true,
+            users,
+            total: Number(count?.total ?? 0),
+            page: filters.page,
+            limit: filters.limit,
+            primaryManagerStatus: primaryManager?.status ?? null,
+            subscription: publicSubscription(org, await activeAccountUsage(tx)),
+          };
         });
         if (!result) return failure(request, 404, "Organisation not found.");
         if (!result.ready) return failure(request, 409, "Organisation account data is not provisioned yet.");
-        return response(request, { users: result.users.map(publicUser), subscription: result.subscription });
+        return response(request, {
+          users: result.users.map(publicUser),
+          total: result.total,
+          page: result.page,
+          limit: result.limit,
+          primaryManagerStatus: result.primaryManagerStatus,
+          subscription: result.subscription,
+        });
       }
       if (accountRoute && method === "POST") {
         const body = await readJsonObject(request, 4_000);

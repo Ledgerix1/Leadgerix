@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight, Pencil, Plus, RefreshCw, ShieldCheck, UserRoundPlus, UserX, Users } from "lucide-react";
 import { Panel } from "../layouts/Dashboard";
+import AccountEditor from "../components/AccountEditor";
+import AccountFilters from "../components/AccountFilters";
 import {
   createOrganisationAccount,
   deactivateOrganisationAccount,
@@ -114,6 +116,11 @@ export default function OrganisationUsers({ session, notify }) {
     ...(session.isPrimaryManager ? ["MANAGER"] : []), "USER", "VIEWER",
   ].some(categoryAvailable);
   const statusUnavailable = subscription && !["ACTIVE", "TRIAL"].includes(subscription.status);
+  const roleOptions = [
+    ...(session.isPrimaryManager ? [{ value: "MANAGER", label: "Secondary manager", disabled: !editing && !categoryAvailable("MANAGER") }] : []),
+    { value: "USER", label: "Employee user", disabled: !editing && !categoryAvailable("USER") },
+    { value: "VIEWER", label: "Viewer · read-only", disabled: !editing && !categoryAvailable("VIEWER") },
+  ];
   return (
     <div style={{ display: "grid", gap: 16 }}>
       {subscription && <Panel title="Subscription and active account usage">
@@ -149,26 +156,35 @@ export default function OrganisationUsers({ session, notify }) {
       </Panel>}
 
       {form && <Panel title={editing ? `Edit ${editing.loginId}` : "Create an organisation account"}>
-        <form onSubmit={save} className="org-form-grid">
-          <Field label="Name"><input className="lx-input" value={form.name} maxLength={120} required onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))} /></Field>
-          <Field label="Login ID"><input className="lx-input" value={form.loginId} minLength={3} maxLength={60} pattern="[A-Za-z0-9._-]{3,60}" required onChange={(event) => setForm((current) => ({ ...current, loginId: event.target.value.toLowerCase() }))} /><small>Sign-in email is created by Leadgerix from this ID and the organisation code.</small></Field>
-          <Field label="Role"><select className="lx-input" value={form.role} onChange={(event) => setForm((current) => ({ ...current, role: event.target.value }))}>
-            {session.isPrimaryManager && <option value="MANAGER" disabled={!editing && !categoryAvailable("MANAGER")}>Secondary manager</option>}
-            <option value="USER" disabled={!editing && !categoryAvailable("USER")}>Employee user</option><option value="VIEWER" disabled={!editing && !categoryAvailable("VIEWER")}>Viewer · read-only</option>
-          </select></Field>
-          {!editing && <Field label="Temporary password"><input className="lx-input" type="password" value={form.password} minLength={12} required autoComplete="new-password" onChange={(event) => setForm((current) => ({ ...current, password: event.target.value }))} /><small>At least 12 characters. Share it with the account holder securely.</small></Field>}
-          {editing && <Field label="New password (optional)"><input className="lx-input" type="password" value={form.password} minLength={12} autoComplete="new-password" onChange={(event) => setForm((current) => ({ ...current, password: event.target.value }))} /><small>Leave blank to keep the current password. Use at least 12 characters.</small></Field>}
+        <AccountEditor
+          account={form}
+          onChange={setForm}
+          onSubmit={save}
+          onCancel={() => { setForm(null); setEditing(null); }}
+          editing={Boolean(editing)}
+          saving={saving}
+          roleOptions={roleOptions}
+          passwordMode="required"
+          submitDisabled={!editing && !categoryAvailable(form.role)}
+          className="org-form-grid"
+          loginIdNote="Sign-in email is created by Leadgerix from this ID and the organisation code."
+        />
           {!editing && !categoryAvailable(form.role) && <p className="subscription-note" role="status">No seats remain for this role in the current plan.</p>}
-          <div className="org-form-actions"><button className="lx-btn-primary" disabled={saving || (!editing && !categoryAvailable(form.role))}>{saving ? "Saving…" : editing ? "Save changes" : "Create account"}</button><button type="button" className="lx-chip" disabled={saving} onClick={() => { setForm(null); setEditing(null); }}>Cancel</button></div>
-        </form>
       </Panel>}
 
-      <Panel title={`Team access · ${total} accounts`} right={<div className="org-heading-actions"><button className="lx-btn-primary" disabled={!canCreateAny} onClick={openCreate}><Plus size={14} />Create account</button><button className="lx-icon-btn" onClick={load} aria-label="Refresh accounts"><RefreshCw size={14} /></button></div>}>
-        <div className="user-filters">
-          <input className="lx-input" placeholder="Search name or login ID…" value={search} onChange={(event) => { setPage(1); setSearch(event.target.value); }} aria-label="Search organisation users" />
-          <select className="lx-input" value={roleFilter} onChange={(event) => { setPage(1); setRoleFilter(event.target.value); }}><option value="">All roles</option><option value="MANAGER">Manager</option><option value="USER">Employee user</option><option value="VIEWER">Viewer</option></select>
-          <select className="lx-input" value={statusFilter} onChange={(event) => { setPage(1); setStatusFilter(event.target.value); }}><option value="">All status</option><option value="ACTIVE">Active</option><option value="INACTIVE">Inactive</option></select>
-        </div>
+      <Panel title={`Team access · ${total} accounts`} right={<div className="org-heading-actions"><button className="lx-btn-primary" disabled={!canCreateAny} onClick={openCreate}><Plus size={14} />Create account</button></div>}>
+        <AccountFilters
+          search={search}
+          role={roleFilter}
+          status={statusFilter}
+          onSearchChange={(value) => { setPage(1); setSearch(value); }}
+          onRoleChange={(value) => { setPage(1); setRoleFilter(value); }}
+          onStatusChange={(value) => { setPage(1); setStatusFilter(value); }}
+          onRefresh={load}
+          onClear={() => { setPage(1); setSearch(""); setRoleFilter(""); setStatusFilter(""); }}
+          searchLabel="Search organisation users"
+          refreshLabel="Refresh accounts"
+        />
         {users.some((user) => user.isPrimaryManager) && <p className="org-permission-note"><ShieldCheck size={15} /> The primary manager account is protected. Only the Leadgerix Admin can edit, deactivate, replace, or start recovery for this account.</p>}
         {loading ? <div className="lx-empty">Loading organisation accounts…</div> : users.length === 0 ? <div className="users-empty-state"><span className="backup-icon"><Users size={20} /></span><h3>{total ? "No matching accounts" : "No organisation accounts"}</h3><p>Create employee, viewer, or secondary manager access for this organisation.</p></div> : <div className="lx-table-wrap"><table className="lx-table responsive-cards"><thead><tr><th>Name</th><th>Login ID</th><th>Role</th><th>Status</th><th>Created</th><th>Actions</th></tr></thead><tbody>{users.map((user) => {
           const protectedAccount = user.isPrimaryManager;
@@ -189,8 +205,4 @@ export default function OrganisationUsers({ session, notify }) {
       </Panel>}
     </div>
   );
-}
-
-function Field({ label, children }) {
-  return <label className="lx-label">{label}{children}</label>;
 }

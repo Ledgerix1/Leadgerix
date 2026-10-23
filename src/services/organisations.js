@@ -63,8 +63,15 @@ export async function getOrganisationUsers(id) {
   return result.users;
 }
 
-export async function getOrganisationUserSummary(id) {
-  return requestApi(`/organisations/${encodeURIComponent(id)}/users`);
+export async function getOrganisationUserSummary(id, filters = null) {
+  const query = filters ? `?${new URLSearchParams({
+    search: filters.search || "",
+    role: filters.role || "",
+    status: filters.status || "",
+    page: String(filters.page ?? 1),
+    limit: String(filters.limit ?? 25),
+  })}` : "";
+  return requestApi(`/organisations/${encodeURIComponent(id)}/users${query}`);
 }
 
 export async function createOrganisationUser(id, user) {
